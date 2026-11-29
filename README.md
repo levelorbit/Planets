@@ -5,7 +5,7 @@ Tiling window manager for macOS 26+ on Apple silicon.
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vibeslop/Planets/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/levelorbit/Planets/main/install.sh | sh
 ```
 
 Installs to `/Applications`, symlinks `planet` onto `PATH`, and launches in the menu bar. Requires Accessibility permission. Not notarized (curl avoids browser quarantine).

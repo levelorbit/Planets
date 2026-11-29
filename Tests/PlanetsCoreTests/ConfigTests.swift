@@ -240,7 +240,7 @@ import Testing
         {"tag_name": "v0.2.0", "draft": false, "body": null,
          "assets": [
             {"name": "Planets-0.2.0-macos.zip", "size": 5,
-             "browser_download_url": "https://github.com/vibeslop/Planets/releases/download/v0.2.0/Planets-0.2.0-macos.zip"},
+             "browser_download_url": "https://github.com/levelorbit/Planets/releases/download/v0.2.0/Planets-0.2.0-macos.zip"},
             {"name": "notes.txt", "browser_download_url": "https://example.com/notes.txt"}
          ]}
         """.utf8)

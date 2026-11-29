@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-repo=vibeslop/Planets
+repo=levelorbit/Planets
 
 pick_release='
 ObjC.import("Foundation");

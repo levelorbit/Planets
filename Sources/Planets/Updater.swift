@@ -15,7 +15,7 @@ final class Updater {
     private var enabled = false
 
     nonisolated private static let latestURL = URL(string: ProcessInfo.processInfo.environment["PLANETS_RELEASES_URL"]
-        ?? "https://api.github.com/repos/vibeslop/Planets/releases/latest")!
+        ?? "https://api.github.com/repos/levelorbit/Planets/releases/latest")!
 
     private static let obstacle: String? = {
         let bundle = Bundle.main.bundleURL

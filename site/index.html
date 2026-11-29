@@ -8,13 +8,13 @@
 <meta property="og:title" content="Planets - Tiling window manager for macOS">
 <meta property="og:description" content="Side-by-side tiling and nine workspaces for macOS 26 on Apple silicon.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://vibeslop.github.io/Planets/">
-<meta property="og:image" content="https://vibeslop.github.io/Planets/og.png">
+<meta property="og:url" content="https://levelorbit.github.io/Planets/">
+<meta property="og:image" content="https://levelorbit.github.io/Planets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Planets tiling three windows side by side on macOS.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="canonical" href="https://vibeslop.github.io/Planets/">
+<link rel="canonical" href="https://levelorbit.github.io/Planets/">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script type="application/ld+json">
 {
@@ -22,13 +22,13 @@
   "@type": "SoftwareApplication",
   "name": "Planets",
   "description": "Side-by-side tiling window manager with nine workspaces for macOS 26 on Apple silicon.",
-  "url": "https://vibeslop.github.io/Planets/",
+  "url": "https://levelorbit.github.io/Planets/",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "macOS 26 or later, Apple silicon",
   "license": "https://opensource.org/licenses/MIT",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-  "image": "https://vibeslop.github.io/Planets/og.png",
-  "sameAs": "https://github.com/vibeslop/Planets"
+  "image": "https://levelorbit.github.io/Planets/og.png",
+  "sameAs": "https://github.com/levelorbit/Planets"
 }
 </script>
 <meta name="color-scheme" content="dark">
@@ -394,7 +394,7 @@
 <div class="wrap">
   <nav aria-label="Main">
     <a class="brand" href="#"><img src="logo.webp" alt="" width="34" height="34">Planets</a>
-    <a class="out" href="https://github.com/vibeslop/Planets">GitHub</a>
+    <a class="out" href="https://github.com/levelorbit/Planets">GitHub</a>
   </nav>
 
 </div>
@@ -406,10 +406,10 @@
     <h1>Every window in its place.</h1>
     <p class="lede">Side-by-side tiling and nine workspaces for macOS 26 on Apple silicon.</p>
     <div class="install" id="install">
-      <code id="cmd">curl -fsSL https://raw.githubusercontent.com/vibeslop/Planets/main/install.sh | sh</code>
+      <code id="cmd">curl -fsSL https://raw.githubusercontent.com/levelorbit/Planets/main/install.sh | sh</code>
       <button class="copy" type="button" data-copy="cmd">Copy</button>
     </div>
-    <p class="meta">macOS 26+, Apple silicon · MIT · <a href="https://github.com/vibeslop/Planets/blob/main/install.sh">install.sh</a></p>
+    <p class="meta">macOS 26+, Apple silicon · MIT · <a href="https://github.com/levelorbit/Planets/blob/main/install.sh">install.sh</a></p>
   </header>
 </div>
 
@@ -516,7 +516,7 @@ workspace = <span class="s">"3"</span></pre>
     <dl>
       <div><dt>One permission</dt><dd>Accessibility, required by macOS to move windows.</dd></div>
       <div><dt>Clean uninstall</dt><dd>Quit from the menu bar, then delete from Applications.</dd></div>
-      <div><dt>Open source</dt><dd>MIT License. <a href="https://github.com/vibeslop/Planets">Source</a></dd></div>
+      <div><dt>Open source</dt><dd>MIT License. <a href="https://github.com/levelorbit/Planets">Source</a></dd></div>
     </dl>
   </section>
 </div>
@@ -526,10 +526,10 @@ workspace = <span class="s">"3"</span></pre>
   <div class="wrap">
     <h2>Install Planets</h2>
     <div class="install">
-      <code id="cmd2">curl -fsSL https://raw.githubusercontent.com/vibeslop/Planets/main/install.sh | sh</code>
+      <code id="cmd2">curl -fsSL https://raw.githubusercontent.com/levelorbit/Planets/main/install.sh | sh</code>
       <button class="copy" type="button" data-copy="cmd2">Copy</button>
     </div>
-    <p class="meta">Not notarized (installed via curl) · <a href="https://github.com/vibeslop/Planets/blob/main/install.sh">install.sh</a> · <span id="version"><a href="https://github.com/vibeslop/Planets/releases">Releases</a></span></p>
+    <p class="meta">Not notarized (installed via curl) · <a href="https://github.com/levelorbit/Planets/blob/main/install.sh">install.sh</a> · <span id="version"><a href="https://github.com/levelorbit/Planets/releases">Releases</a></span></p>
   </div>
 </section>
 
@@ -539,9 +539,9 @@ workspace = <span class="s">"3"</span></pre>
   <footer>
     <span>Planets · MIT License</span>
     <nav aria-label="Footer">
-      <a href="https://github.com/vibeslop/Planets">Source</a>
-      <a href="https://github.com/vibeslop/Planets/releases">Releases</a>
-      <a href="https://github.com/vibeslop/Planets/issues">Report a problem</a>
+      <a href="https://github.com/levelorbit/Planets">Source</a>
+      <a href="https://github.com/levelorbit/Planets/releases">Releases</a>
+      <a href="https://github.com/levelorbit/Planets/issues">Report a problem</a>
     </nav>
   </footer>
 </div>
@@ -738,7 +738,7 @@ workspace = <span class="s">"3"</span></pre>
     if (b) { b.classList.add("down"); setTimeout(() => b.classList.remove("down"), 140); }
   });
 
-  fetch("https://api.github.com/repos/vibeslop/Planets/releases/latest")
+  fetch("https://api.github.com/repos/levelorbit/Planets/releases/latest")
     .then((r) => r.ok ? r.json() : Promise.reject())
     .then((r) => {
       const date = new Date(r.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });

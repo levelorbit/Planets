@@ -83,7 +83,7 @@ vibeslop/release-signing. A new one would make every user grant Accessibility ag
         backup=$HOME/Planets-Release-Certificate.p12
         [[ ! -e "$backup" ]] || fail "$backup already exists; move it away first."
         command -v gh >/dev/null || fail "The GitHub CLI stores the certificate: brew install gh"
-        repo=${PLANETS_REPO:-vibeslop/Planets}
+        repo=${PLANETS_REPO:-levelorbit/Planets}
         gh api "repos/$repo" >/dev/null 2>&1 ||
             fail "gh cannot see $repo; sign in with gh auth login."
         gh api "repos/$repo/environments/$environment" >/dev/null 2>&1 ||
