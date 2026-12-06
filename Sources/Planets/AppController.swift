@@ -8,7 +8,6 @@ final class AppController {
     let store = ConfigStore()
     let wm: WindowManager
     let statusItem = StatusItemController()
-    let hud = WorkspaceHUD()
     let updater = Updater()
     private var input: InputTap!
     private var ipc: IPCServer?
@@ -92,7 +91,6 @@ final class AppController {
         coreStarted = true
         wm.onChange = { [weak self] change in self?.stateChanged(change) }
         wm.onFollowPointer = { [weak self] follow in self?.input.setFollowPointer(follow) }
-        wm.onWorkspaceSwitch = { [weak self] name in self?.workspaceSwitched(to: name) }
         wm.start()
         input.update(bindings: config.bindings, dragModifiers: config.mouseModifier)
         inputTapRunning = input.start()
@@ -159,13 +157,6 @@ final class AppController {
             input.update(windows: hitTestOrder())
         }
         if change.contains(.focus) || change.contains(.workspaces) { updateWindowCycling() }
-    }
-
-    private var switchingQuietly = false
-
-    private func workspaceSwitched(to name: String) {
-        guard config.workspaceHUD, !switchingQuietly else { return }
-        hud.show(model: hudModel(highlighting: name), on: Displays.screen(for: wm.world.monitorShowing(name)))
     }
 
     private func hitTestOrder() -> [(WindowID, CGRect)] {
@@ -321,15 +312,6 @@ final class AppController {
         statusItem.update(model)
     }
 
-    func hudModel(highlighting name: String) -> WorkspaceHUD.Model {
-        let chips = workspaceNames().compactMap { workspaceName -> WorkspaceHUD.Chip? in
-            let onScreen = hasWindows(workspaceName), away = !wm.awayWindows(on: workspaceName).isEmpty
-            guard wm.world.persistentNames.contains(workspaceName) || onScreen || away || workspaceName == name else { return nil }
-            return WorkspaceHUD.Chip(name: workspaceName, occupied: onScreen || away, away: away)
-        }
-        return WorkspaceHUD.Model(chips: chips, active: name)
-    }
-
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -384,12 +366,6 @@ final class AppController {
         return menu
     }
 
-    func quietly(_ action: (AppController) -> Void) {
-        switchingQuietly = true
-        defer { switchingQuietly = false }
-        action(self)
-    }
-
     private func showShortcut(for command: Command, on item: NSMenuItem) {
         guard let binding = config.bindings.first(where: { $0.command == command }), binding.chord.key.count == 1 else { return }
         item.keyEquivalent = binding.chord.key
@@ -418,9 +394,9 @@ final class AppController {
             ))
         }
         return WorkspaceMenu.items(rows, choose: { [weak self] name in
-            self?.quietly { $0.perform(.workspace(.named(name))) }
+            self?.perform(.workspace(.named(name)))
         }, restore: { [weak self] id in
-            self?.quietly { $0.wm.restore(id) }
+            self?.wm.restore(id)
         })
     }
 

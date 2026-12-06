@@ -183,7 +183,7 @@ enum WorkspaceMark {
         return middle
     }
 
-    static func inkOffset(_ name: String, font: NSFont) -> CGFloat {
+    private static func inkOffset(_ name: String, font: NSFont) -> CGFloat {
         let key = "\(font.fontName) \(font.pointSize) \(name)"
         if let known = offsets[key] { return known }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: name, attributes: [.font: font]))

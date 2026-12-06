@@ -43,7 +43,7 @@ import Testing
     @Test func aSettingLeavesAnUnreadableFileAlone() throws {
         try notUTF8.write(to: url)
         let store = ConfigStore(url: url)
-        store.set(.bool(true), table: "appearance", key: "workspace_overlay")
+        store.set(.bool(true), table: "mouse", key: "focus_follows_mouse")
         #expect(try Data(contentsOf: url) == notUTF8)
     }
 }

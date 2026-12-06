@@ -36,9 +36,4 @@ enum Displays {
             )
         }
     }
-
-    static func screen(for id: MonitorID?) -> NSScreen? {
-        NSScreen.screens.first { Self.id(of: $0) == id }
-    }
-
 }

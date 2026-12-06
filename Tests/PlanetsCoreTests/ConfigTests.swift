@@ -65,11 +65,11 @@ import Testing
         edited = TOMLEditor.setting(.array([.string("com.example.app")]), table: "menubar", key: "hidden", in: edited)
         #expect(edited.contains("hidden = [\"com.example.app\"]"))
         edited = TOMLEditor.setting(.bool(true), table: "tiling", key: "smart_gaps", in: edited)
-        edited = TOMLEditor.setting(.bool(true), table: "appearance", key: "workspace_overlay", in: edited)
+        edited = TOMLEditor.setting(.bool(true), table: "mouse", key: "focus_follows_mouse", in: edited)
         let doc = try TOML.parse(edited)
         #expect(doc["tiling"]?.table?["smart_gaps"] == .bool(true))
         #expect(doc["tiling"]?.table?["outer_gap"] == .integer(10))
-        #expect(doc["appearance"]?.table?["workspace_overlay"] == .bool(true))
+        #expect(doc["mouse"]?.table?["focus_follows_mouse"] == .bool(true))
     }
 }
 
@@ -134,7 +134,6 @@ import Testing
             gaps = 14
             workspaces = ["Work", "Personal"]
             ignore = ["Finder"]
-            workspace_overlay = true
             auto_update = false
 
             [shortcuts]
@@ -151,7 +150,6 @@ import Testing
         #expect(config.layout.outerGap == 14)
         #expect(config.workspaces == ["Work", "Personal"])
         #expect(!config.manages(bundleID: "com.apple.finder", appName: "Finder"))
-        #expect(config.workspaceHUD)
         #expect(!config.autoUpdate)
         #expect(config.bindings.contains { $0.chord == KeyChord(key: "1", modifiers: [.control, .option]) && $0.command == .workspace(.named("Work")) })
         #expect(config.bindings.contains { $0.chord == KeyChord(key: "2", modifiers: [.control, .option]) && $0.command == .workspace(.named("Personal")) })
@@ -161,12 +159,14 @@ import Testing
         #expect(config.rule(bundleID: nil, appName: "Slack", title: "")?.workspace == "Work")
     }
 
-    @Test func removedGlowKeysWarnWithoutFailing() throws {
+    @Test func removedAppearanceKeysWarnWithoutFailing() throws {
         let (_, warnings) = try Config.parse("""
+            workspace_overlay = true
+            workspace_hud = true
+
             [appearance]
             focus_glow = true
-            glow_intensity = 0.7
-            glow_color = "gold"
+            workspace_overlay = true
             """)
         #expect(warnings.count == 3)
     }

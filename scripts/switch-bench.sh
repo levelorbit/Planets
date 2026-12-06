@@ -14,8 +14,6 @@ cat > "$OUT/config.toml" <<TOML
 [general]
 mod = "hyper"
 only = ["dev.levelorbit.planets.fixture"]
-[appearance]
-workspace_hud = false
 TOML
 cleanup() { pkill -f "$APP/Contents/MacOS/" 2>/dev/null; pkill -f "build/Fixture.app/Contents/MacOS/Fixture" 2>/dev/null; }
 trap cleanup EXIT

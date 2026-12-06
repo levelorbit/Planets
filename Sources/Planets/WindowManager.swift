@@ -21,7 +21,6 @@ final class WindowManager {
     let performance = PerformanceLog()
 
     var onChange: ((Change) -> Void)?
-    var onWorkspaceSwitch: ((String) -> Void)?
 
     private var observers: [pid_t: AppObserver] = [:]
     private var lastApplied: [WindowID: CGRect] = [:]
@@ -899,9 +898,8 @@ final class WindowManager {
         guard world.windows[id] != nil else { return }
         defer { keepFloatingOnTop() }
         let outcome = world.noteFocus(id)
-        if case .revealedWorkspace(let name) = outcome {
+        if case .revealedWorkspace = outcome {
             reconcile(label: "reveal")
-            onWorkspaceSwitch?(name)
             notify(.all)
         } else if outcome == .revealedScratchpad || outcome == .hidScratchpad {
             reconcile(label: "scratchpad")
@@ -1786,9 +1784,6 @@ final class WindowManager {
             Self.run(line)
             change = []
         }
-        if let after = world.focusedWorkspaceName, after != before {
-            onWorkspaceSwitch?(after)
-        }
         notify(change)
         return result
     }
@@ -1802,15 +1797,13 @@ final class WindowManager {
             showingFullScreen[entry.workspace] = id
             if world.switchWorkspace(.named(entry.workspace)) { reconcile(label: "activate") }
             bringFullScreenForward(id)
-            onWorkspaceSwitch?(entry.workspace)
             notify(.all)
             return
         }
         guard world.windows[id] != nil else { return }
-        let outcome = world.noteFocus(id)
+        _ = world.noteFocus(id)
         reconcile(label: "activate")
         focus(id)
-        if case .revealedWorkspace(let name) = outcome { onWorkspaceSwitch?(name) }
         notify(.all)
     }
 

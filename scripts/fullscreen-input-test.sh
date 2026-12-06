@@ -9,7 +9,7 @@ AX_DELAY=${AX_DELAY:-0}
 ROUNDS=${ROUNDS:-3}
 rm -rf "$OUT"; mkdir -p "$OUT/support"
 export PLANETS_SOCKET="$OUT/planet.sock" PLANETS_CONFIG="$OUT/config.toml" PLANETS_SUPPORT="$OUT/support"
-printf '[general]\nmod = "hyper"\nonly = ["dev.levelorbit.planets.fixture"]\n[appearance]\nworkspace_hud = false\n' > "$PLANETS_CONFIG"
+printf '[general]\nmod = "hyper"\nonly = ["dev.levelorbit.planets.fixture"]\n' > "$PLANETS_CONFIG"
 cleanup() {
   pkill -f "build/Planets.app/Contents/MacOS/Planets" 2>/dev/null
   pkill -f "build/Fixture.app/Contents/MacOS/Fixture" 2>/dev/null

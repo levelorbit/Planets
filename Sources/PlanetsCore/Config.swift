@@ -170,7 +170,6 @@ public struct Config: Equatable, Sendable {
     public var ignoredApps: [String] = []
     public var onlyApps: [String]? = nil
 
-    public var workspaceHUD = false
     public var dragToSwap = true
     public var mouseModifier: Modifiers = [.control, .option]
     public var focusFollowsMouse = false
@@ -263,10 +262,10 @@ extension Config {
 
         let knownTopLevel: Set<String> = [
             "shortcut_key", "mod", "gaps", "inner_gap", "outer_gap", "smart_gaps",
-            "workspaces", "monitors", "ignore", "only", "workspace_overlay", "workspace_hud",
+            "workspaces", "monitors", "ignore", "only",
             "auto_update", "drag_to_swap", "drag_key", "focus_follows_mouse",
             "shortcuts", "keys", "app", "rule",
-            "general", "tiling", "appearance", "mouse",
+            "general", "tiling", "mouse",
         ]
         for key in root.keys.sorted() where !knownTopLevel.contains(key) {
             warnings.append("unknown setting '\(key)'")
@@ -347,14 +346,6 @@ extension Config {
             config.workspaceMonitors = pins.compactMapValues { $0.string ?? $0.int.map(String.init) }
         }
 
-        if let appearance = root["appearance"]?.table {
-            check(appearance, "appearance", known: ["workspace_overlay", "workspace_hud"])
-            if let hud = appearance["workspace_hud"]?.bool { config.workspaceHUD = hud }
-            if let overlay = appearance["workspace_overlay"]?.bool { config.workspaceHUD = overlay }
-        }
-        if let hud = root["workspace_hud"]?.bool { config.workspaceHUD = hud }
-        if let overlay = root["workspace_overlay"]?.bool { config.workspaceHUD = overlay }
-
         if let mouse = root["mouse"]?.table {
             check(mouse, "mouse", known: ["drag_to_swap", "modifier", "drag_key", "focus_follows_mouse"])
             if let drag = mouse["drag_to_swap"]?.bool { config.dragToSwap = drag }
@@ -431,9 +422,6 @@ extension Config {
 
         # Apps Planets should leave alone, e.g. ["Finder", "Music"]
         ignore = []
-
-        # Show a brief overlay when switching workspaces
-        workspace_overlay = false
 
         # Install updates automatically when your Mac is idle
         auto_update = true
