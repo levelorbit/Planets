@@ -39,13 +39,6 @@ import Testing
         #expect(store.error == nil)
         #expect(store.config.layout.innerGap == 6)
     }
-
-    @Test func aSettingLeavesAnUnreadableFileAlone() throws {
-        try notUTF8.write(to: url)
-        let store = ConfigStore(url: url)
-        store.set(.bool(true), table: "mouse", key: "focus_follows_mouse")
-        #expect(try Data(contentsOf: url) == notUTF8)
-    }
 }
 
 @Suite struct SingleInstanceTests {

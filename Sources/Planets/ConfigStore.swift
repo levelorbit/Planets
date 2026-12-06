@@ -64,17 +64,6 @@ final class ConfigStore {
         }
     }
 
-    func set(_ value: TOMLValue, table: String, key: String) {
-        guard case .success(let contents) = read() else { return load() }
-        let edited = TOMLEditor.setting(value, table: table, key: key, in: contents)
-        do {
-            try edited.write(to: url, atomically: true, encoding: .utf8)
-        } catch {
-            self.error = "Couldn't save \(url.path): \(error.localizedDescription)"
-        }
-        load()
-    }
-
     private func watch() {
         let directory = url.deletingLastPathComponent().path
         let fd = open(directory, O_EVTONLY)

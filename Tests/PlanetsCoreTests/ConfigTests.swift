@@ -48,29 +48,6 @@ import Testing
     @Test func rejectsDuplicateKeys() {
         #expect(throws: TOMLError.self) { try TOML.parse("a = 1\na = 2") }
     }
-
-    @Test func editorReplacesValuesAndKeepsComments() throws {
-        let text = """
-            [tiling]
-            # gap between windows
-            inner_gap = 10  # points
-            outer_gap = 10
-
-            [menubar]
-            hidden = []
-            """
-        var edited = TOMLEditor.setting(.integer(14), table: "tiling", key: "inner_gap", in: text)
-        #expect(edited.contains("inner_gap = 14  # points"))
-        #expect(edited.contains("# gap between windows"))
-        edited = TOMLEditor.setting(.array([.string("com.example.app")]), table: "menubar", key: "hidden", in: edited)
-        #expect(edited.contains("hidden = [\"com.example.app\"]"))
-        edited = TOMLEditor.setting(.bool(true), table: "tiling", key: "smart_gaps", in: edited)
-        edited = TOMLEditor.setting(.bool(true), table: "mouse", key: "focus_follows_mouse", in: edited)
-        let doc = try TOML.parse(edited)
-        #expect(doc["tiling"]?.table?["smart_gaps"] == .bool(true))
-        #expect(doc["tiling"]?.table?["outer_gap"] == .integer(10))
-        #expect(doc["mouse"]?.table?["focus_follows_mouse"] == .bool(true))
-    }
 }
 
 @Suite struct ConfigTests {

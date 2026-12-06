@@ -41,41 +41,6 @@ public enum TOML {
         return try parser.document()
     }
 
-    public static func format(_ value: TOMLValue) -> String {
-        switch value {
-        case .string(let s): return quote(s)
-        case .integer(let i): return String(i)
-        case .float(let d):
-            if d == d.rounded() && abs(d) < 1e15 { return String(format: "%.1f", d) }
-            return String(d)
-        case .bool(let b): return b ? "true" : "false"
-        case .array(let items): return "[" + items.map(format).joined(separator: ", ") + "]"
-        case .table(let table):
-            return "{ " + table.keys.sorted().map { "\(formatKey($0)) = \(format(table[$0]!))" }.joined(separator: ", ") + " }"
-        }
-    }
-
-    public static func quote(_ s: String) -> String {
-        var out = "\""
-        for scalar in s.unicodeScalars {
-            switch scalar {
-            case "\"": out += "\\\""
-            case "\\": out += "\\\\"
-            case "\n": out += "\\n"
-            case "\t": out += "\\t"
-            case "\r": out += "\\r"
-            default:
-                if scalar.value < 0x20 { out += String(format: "\\u%04X", scalar.value) } else { out.unicodeScalars.append(scalar) }
-            }
-        }
-        return out + "\""
-    }
-
-    public static func formatKey(_ key: String) -> String {
-        let bare = !key.isEmpty && key.unicodeScalars.allSatisfy(Parser.isBareKeyScalar)
-        return bare ? key : quote(key)
-    }
-
     struct Parser {
         let s: [Unicode.Scalar]
         var i = 0
@@ -379,55 +344,5 @@ public enum TOML {
                 throw error("'\(head)' is a value, not a table")
             }
         }
-    }
-}
-
-public enum TOMLEditor {
-    public static func setting(_ value: TOMLValue, table: String, key: String, in text: String) -> String {
-        var lines = text.components(separatedBy: "\n")
-        let header = "[\(table)]"
-        let rendered = "\(TOML.formatKey(key)) = \(TOML.format(value))"
-        guard let headerIndex = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == header }) else {
-            if let last = lines.last, last.isEmpty { lines.removeLast() }
-            lines += ["", header, rendered, ""]
-            return lines.joined(separator: "\n")
-        }
-        var end = lines.count
-        for index in (headerIndex + 1)..<lines.count where lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("[") {
-            end = index
-            break
-        }
-        for index in (headerIndex + 1)..<end {
-            let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
-            guard !trimmed.hasPrefix("#"), let eq = trimmed.firstIndex(of: "=") else { continue }
-            let lineKey = trimmed[..<eq].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-            if lineKey == key {
-                let comment = trailingComment(of: lines[index])
-                let indent = String(lines[index].prefix { $0 == " " || $0 == "\t" })
-                lines[index] = indent + rendered + (comment.map { "  " + $0 } ?? "")
-                return lines.joined(separator: "\n")
-            }
-        }
-        var insertAt = end
-        while insertAt > headerIndex + 1, lines[insertAt - 1].trimmingCharacters(in: .whitespaces).isEmpty { insertAt -= 1 }
-        lines.insert(rendered, at: insertAt)
-        return lines.joined(separator: "\n")
-    }
-
-    static func trailingComment(of line: String) -> String? {
-        var inString: Character?
-        var index = line.startIndex
-        while index < line.endIndex {
-            let c = line[index]
-            if let open = inString {
-                if c == "\\" && open == "\"" { index = line.index(after: index) } else if c == open { inString = nil }
-            } else if c == "\"" || c == "'" {
-                inString = c
-            } else if c == "#" {
-                return String(line[index...])
-            }
-            index = line.index(after: index)
-        }
-        return nil
     }
 }
