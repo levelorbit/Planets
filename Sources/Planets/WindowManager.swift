@@ -1375,11 +1375,11 @@ final class WindowManager {
         }
     }
 
-    func pointerMoved(to point: CGPoint) -> Bool {
-        guard userMove != nil else { return false }
+    func pointerMoved(to point: CGPoint) {
+        guard userMove != nil else { return }
         guard NSEvent.pressedMouseButtons & 1 != 0 else {
             endUserGesture()
-            return true
+            return
         }
         userMove?.update(pointer: point)
         if let id = userMove?.id { followMove(id, pointer: point) }
@@ -1393,7 +1393,6 @@ final class WindowManager {
         }
         settleMove = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
-        return true
     }
 
     func pointerUp(at point: CGPoint) {
@@ -1639,15 +1638,6 @@ final class WindowManager {
         case .emptyMonitor: focusNothing()
         case .none: break
         }
-    }
-
-    var focusedFrame: (id: WindowID, frame: CGRect)? {
-        guard let id = world.focusedWindow, let window = world.windows[id], !parked.contains(id) else { return nil }
-        if let move = userMove, move.id == id { return (id, move.frame(monitors: world.monitors)) }
-        if userResize == id { return nil }
-        if adjusting[id] != nil || dragging?.id == id || window.isFloating { return (id, window.frame) }
-        if let reported = reportedAt[id], let applied = appliedAt[id], reported > applied { return (id, window.frame) }
-        return (id, lastApplied[id] ?? window.frame)
     }
 
     var visibleFrames: [(WindowID, CGRect)] {

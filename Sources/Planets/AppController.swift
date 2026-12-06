@@ -8,7 +8,6 @@ final class AppController {
     let store = ConfigStore()
     let wm: WindowManager
     let statusItem = StatusItemController()
-    let glow = FocusGlowController()
     let hud = WorkspaceHUD()
     let updater = Updater()
     private var input: InputTap!
@@ -98,7 +97,6 @@ final class AppController {
         input.update(bindings: config.bindings, dragModifiers: config.mouseModifier)
         inputTapRunning = input.start()
         if !inputTapRunning { log.error("could not start the event tap; shortcuts are unavailable") }
-        glow.configure(enabled: config.focusGlow, intensity: config.glowIntensity, gap: config.layout.innerGap, color: config.glowColor)
         updateFocusFollowsMouse()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateWindowCycling() }
@@ -144,7 +142,6 @@ final class AppController {
         if coreStarted {
             wm.reload(config)
             input.update(bindings: config.bindings, dragModifiers: config.mouseModifier)
-            glow.configure(enabled: config.focusGlow, intensity: config.glowIntensity, gap: config.layout.innerGap, color: config.glowColor)
             updateFocusFollowsMouse()
         }
         updater.setEnabled(config.autoUpdate)
@@ -159,7 +156,6 @@ final class AppController {
     private func stateChanged(_ change: WindowManager.Change) {
         if change.contains(.workspaces) || change.contains(.focus) { refreshStatusItem() }
         if change.contains(.focus) || change.contains(.frames) {
-            glow.update(target: wm.focusedFrame, monitors: wm.world.monitors, restack: change.contains(.focus))
             input.update(windows: hitTestOrder())
         }
         if change.contains(.focus) || change.contains(.workspaces) { updateWindowCycling() }
@@ -263,8 +259,7 @@ final class AppController {
         case .cycledTo(let id): wm.noteCycled(to: id)
         case .cycleAcrossSpaces(let id): wm.cycleAcrossSpaces(to: id)
         case .pointerDown(let point): wm.pointerDown(at: point)
-        case .pointerMoved(let point):
-            if wm.pointerMoved(to: point) { glow.update(target: wm.focusedFrame, monitors: wm.world.monitors) }
+        case .pointerMoved(let point): wm.pointerMoved(to: point)
         case .pointerUp(let point): wm.pointerUp(at: point)
         }
     }

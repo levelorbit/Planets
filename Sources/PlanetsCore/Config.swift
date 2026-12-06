@@ -54,7 +54,8 @@ public struct KeyChord: Hashable, Sendable, CustomStringConvertible {
         }
         var modifiers: Modifiers = []
         for word in modifierParts where !word.isEmpty {
-            if word.lowercased() == "mod" {
+            let lower = word.lowercased()
+            if lower == "mod" || lower == "shortcut" {
                 modifiers.formUnion(mod)
             } else if let modifier = Modifiers.named(word) {
                 modifiers.formUnion(modifier)
@@ -169,9 +170,6 @@ public struct Config: Equatable, Sendable {
     public var ignoredApps: [String] = []
     public var onlyApps: [String]? = nil
 
-    public var focusGlow = true
-    public var glowIntensity: Double = 0.7
-    public var glowColor: GlowColor = .gold
     public var workspaceHUD = false
     public var dragToSwap = true
     public var mouseModifier: Modifiers = [.control, .option]
@@ -179,7 +177,7 @@ public struct Config: Equatable, Sendable {
     public var autoUpdate = true
 
     public init() {
-        bindings = Config.defaultBindings(mod: mod)
+        bindings = Config.defaultBindings(mod: mod, workspaces: workspaces)
     }
 
     public static let defaultRules: [WindowRule] = [
@@ -199,23 +197,7 @@ public struct Config: Equatable, Sendable {
             table.append(("mod+\(n)", "workspace \(n)"))
             table.append(("mod+shift+\(n)", "move-to-workspace \(n)"))
         }
-        table += [
-            ("mod+tab", "workspace back"),
-            ("mod+leftbracket", "workspace prev"), ("mod+rightbracket", "workspace next"),
-            ("mod+f", "zoom toggle"),
-            ("mod+shift+space", "float toggle"),
-            ("mod+t", "toggle-split"),
-            ("mod+minus", "resize width -60"), ("mod+equal", "resize width +60"),
-            ("mod+shift+minus", "resize height -60"), ("mod+shift+equal", "resize height +60"),
-            ("mod+0", "balance"),
-            ("mod+comma", "focus-monitor prev"), ("mod+period", "focus-monitor next"),
-            ("mod+shift+comma", "move-to-monitor prev"), ("mod+shift+period", "move-to-monitor next"),
-            ("mod+shift+q", "close"),
-            ("mod+shift+m", "restore"),
-            ("mod+shift+c", "reload"),
-            ("mod+b", "menubar"),
-            ("mod+x", "scratchpad toggle"), ("mod+shift+x", "move-to-scratchpad"),
-        ]
+        table.append(("mod+b", "menubar"))
         return table
     }()
 
@@ -224,13 +206,29 @@ public struct Config: Equatable, Sendable {
         ("mod+shift+left", "move left"), ("mod+shift+down", "move down"), ("mod+shift+up", "move up"), ("mod+shift+right", "move right"),
     ]
 
-    public static func defaultBindings(mod: Modifiers) -> [KeyBinding] {
-        let modifierCount = [Modifiers.command, .option, .control, .shift].filter { mod.contains($0) }.count
-        let table = defaultBindingTable + (modifierCount > 1 ? arrowBindingTable : [])
-        return table.compactMap { chord, command in
-            guard let chord = try? KeyChord.parse(chord, mod: mod), let command = try? Command.parse(command) else { return nil }
-            return KeyBinding(chord: chord, command: command)
+    public static func defaultBindings(mod: Modifiers, workspaces: [String] = (1...9).map(String.init)) -> [KeyBinding] {
+        var bindings: [KeyBinding] = []
+        func add(_ chordText: String, _ command: Command) {
+            guard let chord = try? KeyChord.parse(chordText, mod: mod) else { return }
+            bindings.append(KeyBinding(chord: chord, command: command))
         }
+        let directions: [(String, String, Direction)] = [
+            ("h", "left", .left), ("j", "down", .down), ("k", "up", .up), ("l", "right", .right),
+        ]
+        for (letter, _, direction) in directions { add("mod+\(letter)", .focus(direction)) }
+        for (letter, _, direction) in directions { add("mod+shift+\(letter)", .move(direction)) }
+        for (index, name) in workspaces.prefix(9).enumerated() {
+            let n = index + 1
+            add("mod+\(n)", .workspace(.named(name)))
+            add("mod+shift+\(n)", .moveToWorkspace(.named(name), follow: false))
+        }
+        add("mod+b", .menuBar(.toggle))
+        let modifierCount = [Modifiers.command, .option, .control, .shift].filter { mod.contains($0) }.count
+        if modifierCount > 1 {
+            for (_, arrow, direction) in directions { add("mod+\(arrow)", .focus(direction)) }
+            for (_, arrow, direction) in directions { add("mod+shift+\(arrow)", .move(direction)) }
+        }
+        return bindings
     }
 
     public func rule(bundleID: String?, appName: String, title: String) -> WindowRule? {
@@ -263,24 +261,58 @@ extension Config {
             }
         }
 
-        for key in root.keys.sorted() where !["general", "tiling", "workspaces", "appearance", "mouse", "keys", "rule"].contains(key) {
-            warnings.append("unknown section '\(key)'")
+        let knownTopLevel: Set<String> = [
+            "shortcut_key", "mod", "gaps", "inner_gap", "outer_gap", "smart_gaps",
+            "workspaces", "monitors", "ignore", "only", "workspace_overlay", "workspace_hud",
+            "auto_update", "drag_to_swap", "drag_key", "focus_follows_mouse",
+            "shortcuts", "keys", "app", "rule",
+            "general", "tiling", "appearance", "mouse",
+        ]
+        for key in root.keys.sorted() where !knownTopLevel.contains(key) {
+            warnings.append("unknown setting '\(key)'")
+        }
+
+        func parseModifiers(_ text: String, context: String, allowMod: Bool) throws -> Modifiers {
+            var modifiers: Modifiers = []
+            for raw in text.split(separator: "+") {
+                let word = raw.trimmingCharacters(in: .whitespaces)
+                guard !word.isEmpty else { continue }
+                let lower = word.lowercased()
+                if allowMod && (lower == "mod" || lower == "shortcut") {
+                    modifiers.formUnion(config.mod)
+                    continue
+                }
+                guard let parsed = Modifiers.named(word) else {
+                    throw ConfigError("\(context): unknown modifier '\(word)' (use option, command, control, shift, or control+option)")
+                }
+                modifiers.formUnion(parsed)
+            }
+            guard !modifiers.isEmpty else {
+                throw ConfigError("\(context): expected a key like option, command, control, or control+option")
+            }
+            return modifiers
+        }
+
+        func parseWorkspaces(_ names: [TOMLValue], context: String) throws {
+            let parsed = names.compactMap { $0.string ?? $0.int.map(String.init) }
+            if let problem = Config.workspaceNamesProblem(parsed) { throw ConfigError("\(context): \(problem)") }
+            config.workspaces = parsed
         }
 
         if let general = root["general"]?.table {
-            check(general, "general", known: ["mod", "ignore", "only", "auto_update"])
-            if let mod = general["mod"]?.string {
-                var modifiers: Modifiers = []
-                for word in mod.split(separator: "+") {
-                    guard let modifier = Modifiers.named(String(word)) else { throw ConfigError("[general] mod: unknown modifier '\(word)'") }
-                    modifiers.formUnion(modifier)
-                }
-                config.mod = modifiers
-            }
+            check(general, "general", known: ["shortcut_key", "mod", "ignore", "only", "auto_update"])
+            if let mod = general["mod"]?.string { config.mod = try parseModifiers(mod, context: "[general] mod", allowMod: false) }
+            if let mod = general["shortcut_key"]?.string { config.mod = try parseModifiers(mod, context: "[general] shortcut_key", allowMod: false) }
             if let ignore = general["ignore"]?.strings { config.ignoredApps = ignore }
             if let only = general["only"]?.strings { config.onlyApps = only.isEmpty ? nil : only }
             if let update = general["auto_update"]?.bool { config.autoUpdate = update }
         }
+
+        if let mod = root["mod"]?.string { config.mod = try parseModifiers(mod, context: "mod", allowMod: false) }
+        if let mod = root["shortcut_key"]?.string { config.mod = try parseModifiers(mod, context: "shortcut_key", allowMod: false) }
+        if let ignore = root["ignore"]?.strings { config.ignoredApps = ignore }
+        if let only = root["only"]?.strings { config.onlyApps = only.isEmpty ? nil : only }
+        if let update = root["auto_update"]?.bool { config.autoUpdate = update }
 
         if let tiling = root["tiling"]?.table {
             check(tiling, "tiling", known: ["gaps", "inner_gap", "outer_gap", "smart_gaps"])
@@ -290,83 +322,94 @@ extension Config {
             if let smart = tiling["smart_gaps"]?.bool { config.layout.smartGaps = smart }
         }
 
-        if let workspaces = root["workspaces"]?.table {
-            check(workspaces, "workspaces", known: ["names", "monitors"])
-            if let pins = workspaces["monitors"]?.table {
-                config.workspaceMonitors = pins.compactMapValues { $0.string ?? $0.int.map(String.init) }
+        if let gaps = root["gaps"]?.double { config.layout.innerGap = CGFloat(max(0, gaps)); config.layout.outerGap = CGFloat(max(0, gaps)) }
+        if let inner = root["inner_gap"]?.double { config.layout.innerGap = CGFloat(max(0, inner)) }
+        if let outer = root["outer_gap"]?.double { config.layout.outerGap = CGFloat(max(0, outer)) }
+        if let smart = root["smart_gaps"]?.bool { config.layout.smartGaps = smart }
+
+        if let workspaces = root["workspaces"] {
+            switch workspaces {
+            case .array(let names):
+                try parseWorkspaces(names, context: "workspaces")
+            case .table(let table):
+                check(table, "workspaces", known: ["names", "monitors"])
+                if let pins = table["monitors"]?.table {
+                    config.workspaceMonitors = pins.compactMapValues { $0.string ?? $0.int.map(String.init) }
+                }
+                if let names = table["names"]?.array {
+                    try parseWorkspaces(names, context: "[workspaces] names")
+                }
+            default:
+                throw ConfigError("workspaces: expected a list like [\"1\", \"2\", \"3\"]")
             }
-            if let names = workspaces["names"]?.array {
-                let parsed = names.compactMap { $0.string ?? $0.int.map(String.init) }
-                if let problem = Config.workspaceNamesProblem(parsed) { throw ConfigError("[workspaces] names: \(problem)") }
-                config.workspaces = parsed
-            }
+        }
+        if let pins = root["monitors"]?.table {
+            config.workspaceMonitors = pins.compactMapValues { $0.string ?? $0.int.map(String.init) }
         }
 
         if let appearance = root["appearance"]?.table {
-            check(appearance, "appearance", known: ["focus_glow", "glow_intensity", "glow_color", "workspace_hud"])
-            if let raw = appearance["glow_color"]?.string {
-                if let color = GlowColor(rawValue: raw.lowercased()) { config.glowColor = color } else {
-                    warnings.append("[appearance] glow_color: expected gold, accent or neutral, got \"\(raw)\"")
-                }
-            }
-            if let glow = appearance["focus_glow"]?.bool { config.focusGlow = glow }
-            if let intensity = appearance["glow_intensity"]?.double { config.glowIntensity = intensity.clamped(to: 0...1) }
+            check(appearance, "appearance", known: ["workspace_overlay", "workspace_hud"])
             if let hud = appearance["workspace_hud"]?.bool { config.workspaceHUD = hud }
+            if let overlay = appearance["workspace_overlay"]?.bool { config.workspaceHUD = overlay }
         }
+        if let hud = root["workspace_hud"]?.bool { config.workspaceHUD = hud }
+        if let overlay = root["workspace_overlay"]?.bool { config.workspaceHUD = overlay }
 
         if let mouse = root["mouse"]?.table {
-            check(mouse, "mouse", known: ["drag_to_swap", "modifier", "focus_follows_mouse"])
+            check(mouse, "mouse", known: ["drag_to_swap", "modifier", "drag_key", "focus_follows_mouse"])
             if let drag = mouse["drag_to_swap"]?.bool { config.dragToSwap = drag }
             if let follows = mouse["focus_follows_mouse"]?.bool { config.focusFollowsMouse = follows }
-            if let modifier = mouse["modifier"]?.string {
-                var modifiers: Modifiers = []
-                for word in modifier.split(separator: "+") {
-                    if word.lowercased() == "mod" { modifiers.formUnion(config.mod); continue }
-                    guard let parsed = Modifiers.named(String(word)) else { throw ConfigError("[mouse] modifier: unknown modifier '\(word)'") }
-                    modifiers.formUnion(parsed)
-                }
-                config.mouseModifier = modifiers
-            }
+            if let modifier = mouse["modifier"]?.string { config.mouseModifier = try parseModifiers(modifier, context: "[mouse] modifier", allowMod: true) }
+            if let modifier = mouse["drag_key"]?.string { config.mouseModifier = try parseModifiers(modifier, context: "[mouse] drag_key", allowMod: true) }
         }
+        if let drag = root["drag_to_swap"]?.bool { config.dragToSwap = drag }
+        if let follows = root["focus_follows_mouse"]?.bool { config.focusFollowsMouse = follows }
+        if let modifier = root["drag_key"]?.string { config.mouseModifier = try parseModifiers(modifier, context: "drag_key", allowMod: true) }
 
-        config.bindings = Config.defaultBindings(mod: config.mod)
-        if let keys = root["keys"]?.table {
+        config.bindings = Config.defaultBindings(mod: config.mod, workspaces: config.workspaces)
+        let shortcutSections = [("keys", root["keys"]?.table), ("shortcuts", root["shortcuts"]?.table)]
+        if shortcutSections.contains(where: { $0.1 != nil }) {
             var byChord: [KeyChord: Int] = [:]
             for (index, binding) in config.bindings.enumerated() { byChord[binding.chord] = index }
             var removed = Set<Int>()
-            for (chordText, value) in keys.sorted(by: { $0.key < $1.key }) {
-                let chord = try KeyChord.parse(chordText, mod: config.mod)
-                guard let commandText = value.string else { throw ConfigError("[keys] \(chordText): expected a command in quotes") }
-                if commandText.isEmpty || commandText == "none" {
-                    if let index = byChord[chord] { removed.insert(index) }
-                    continue
-                }
-                let command: Command
-                do { command = try Command.parse(commandText) } catch { throw ConfigError("[keys] \(chordText): \(error)") }
-                if let index = byChord[chord] {
-                    config.bindings[index].command = command
-                    removed.remove(index)
-                } else {
-                    byChord[chord] = config.bindings.count
-                    config.bindings.append(KeyBinding(chord: chord, command: command))
+            for (section, table) in shortcutSections {
+                guard let table else { continue }
+                for (chordText, value) in table.sorted(by: { $0.key < $1.key }) {
+                    let chord = try KeyChord.parse(chordText, mod: config.mod)
+                    guard let commandText = value.string else { throw ConfigError("[\(section)] \(chordText): expected a command in quotes") }
+                    let trimmed = commandText.trimmingCharacters(in: .whitespaces).lowercased()
+                    if trimmed.isEmpty || trimmed == "none" || trimmed == "off" {
+                        if let index = byChord[chord] { removed.insert(index) }
+                        continue
+                    }
+                    let command: Command
+                    do { command = try Command.parse(commandText) } catch { throw ConfigError("[\(section)] \(chordText): \(error)") }
+                    if let index = byChord[chord] {
+                        config.bindings[index].command = command
+                        removed.remove(index)
+                    } else {
+                        byChord[chord] = config.bindings.count
+                        config.bindings.append(KeyBinding(chord: chord, command: command))
+                    }
                 }
             }
             config.bindings = config.bindings.enumerated().filter { !removed.contains($0.offset) }.map(\.element)
         }
 
-        if let rules = root["rule"]?.array {
+        for (section, rules) in [("rule", root["rule"]?.array), ("app", root["app"]?.array)] {
+            guard let rules else { continue }
             for (index, value) in rules.enumerated() {
                 guard let table = value.table else { continue }
-                check(table, "rule \(index + 1)", known: ["app", "title", "float", "workspace", "ignore"])
+                check(table, "\(section) \(index + 1)", known: ["name", "app", "title", "float", "workspace", "ignore"])
                 let rule = WindowRule(
-                    app: table["app"]?.string,
+                    app: table["name"]?.string ?? table["app"]?.string,
                     title: table["title"]?.string,
                     float: table["float"]?.bool,
                     workspace: table["workspace"]?.string ?? table["workspace"]?.int.map(String.init),
                     ignore: table["ignore"]?.bool ?? false
                 )
                 guard rule.app != nil || rule.title != nil else {
-                    warnings.append("rule \(index + 1) matches nothing: give it an app or a title")
+                    warnings.append("\(section) \(index + 1) matches nothing: give it a name or a title")
                     continue
                 }
                 config.rules.append(rule)
@@ -376,72 +419,39 @@ extension Config {
     }
 
     public static let defaultFileContents = """
-        # Planets configuration
-        # Saved changes apply immediately. A mistake keeps the last working version running
-        # and shows the error in the menu.
+        # Planets settings
+        # Save this file to apply changes right away.
+        # If there is a mistake, Planets keeps working and shows the error in the menu.
 
-        [general]
-        # The modifier that "mod" stands for in [keys]: option, command, control, shift,
-        # or a combination like "control+option". "hyper" is all four.
-        mod = "option"
-        # Apps Planets never touches, by bundle identifier or name.
+        # The key held for shortcuts: "option", "command", "control", or "control+option"
+        shortcut_key = "option"
+
+        # Space between windows (0 for no gaps)
+        gaps = 10
+
+        # Apps Planets should leave alone, e.g. ["Finder", "Music"]
         ignore = []
-        # Manage only these apps. Handy for a first try; leave empty to manage everything.
-        only = []
-        # Install new releases by itself, and restart into them once you leave the keyboard
-        # for a minute; the restart keeps every window where it is.
+
+        # Show a brief overlay when switching workspaces
+        workspace_overlay = false
+
+        # Install updates automatically when your Mac is idle
         auto_update = true
 
-        [tiling]
-        # Every new window splits the focused one along its longer side (dwindle).
-        inner_gap = 10
-        outer_gap = 10
-        # Drop the gaps when a workspace holds one window.
-        smart_gaps = false
+        # Add, change, or turn off a shortcut (set to "none" to turn it off)
+        # [shortcuts]
+        # "option+tab" = "workspace back"
+        # "option+f" = "zoom toggle"
+        # "option+b" = "none"
 
-        [workspaces]
-        names = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
-        # Pin workspaces to displays: "main", "secondary", a position from the left ("2"),
-        # or part of the display's name. Example: { "6" = "secondary", "9" = "Studio Display" }
-        monitors = {}
-
-        [appearance]
-        # A thin line of light just outside the focused window, with a soft haze around it.
-        focus_glow = true
-        glow_intensity = 0.7
-        # Its colour: "gold", "accent" (your macOS accent colour) or "neutral" (white on a
-        # dark Mac, graphite on a light one).
-        glow_color = "gold"
-        # A small overlay that shows where you are when you switch workspaces.
-        workspace_hud = false
-
-        [mouse]
-        # Drop a tiled window onto another to swap them.
-        drag_to_swap = true
-        # Hold this and drag anywhere in a window to move it. Option alone would take over
-        # column selection in editors, so the default adds Control.
-        modifier = "control+option"
-        focus_follows_mouse = false
-
-        [keys]
-        # Override or add bindings: "chord" = "command". Set a chord to "none" to unbind it.
-        # Run `planet help` for every command.
-        # "mod+return" = "exec open -na Terminal"
-
-        # Rules match an app by bundle identifier or name, and optionally a window title.
-        # [[rule]]
-        # app = "com.apple.finder"
+        # Rules for specific apps: float them or put them in a workspace
+        # [[app]]
+        # name = "Finder"
         # float = true
         #
-        # [[rule]]
-        # app = "Mail"
+        # [[app]]
+        # name = "Slack"
         # workspace = "3"
 
         """
-}
-
-public enum GlowColor: String, CaseIterable, Sendable {
-    case gold
-    case accent
-    case neutral
 }

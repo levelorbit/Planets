@@ -30,6 +30,7 @@ Run `./scripts/make-signing-cert.sh` once to create a local certificate so Acces
 - `⌥1–9`: switch workspace
 - `⌥⇧1–9`: move window to workspace
 - `⌥H J K L`: move focus
+- `⌥⇧H J K L`: swap windows
 - `⌥B`: open menu (lists all shortcuts)
 
 Config: `~/.config/planets/planets.toml` (reloads on save). Run `planet config check` to validate and `planet help` for CLI commands.

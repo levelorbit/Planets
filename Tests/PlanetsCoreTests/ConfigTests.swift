@@ -65,11 +65,11 @@ import Testing
         edited = TOMLEditor.setting(.array([.string("com.example.app")]), table: "menubar", key: "hidden", in: edited)
         #expect(edited.contains("hidden = [\"com.example.app\"]"))
         edited = TOMLEditor.setting(.bool(true), table: "tiling", key: "smart_gaps", in: edited)
-        edited = TOMLEditor.setting(.bool(false), table: "appearance", key: "focus_glow", in: edited)
+        edited = TOMLEditor.setting(.bool(true), table: "appearance", key: "workspace_overlay", in: edited)
         let doc = try TOML.parse(edited)
         #expect(doc["tiling"]?.table?["smart_gaps"] == .bool(true))
         #expect(doc["tiling"]?.table?["outer_gap"] == .integer(10))
-        #expect(doc["appearance"]?.table?["focus_glow"] == .bool(false))
+        #expect(doc["appearance"]?.table?["workspace_overlay"] == .bool(true))
     }
 }
 
@@ -127,6 +127,49 @@ import Testing
         #expect(!config.manages(bundleID: "com.apple.Safari", appName: "Safari"))
         #expect(!config.manages(bundleID: "com.apple.finder", appName: "Finder"))
     }
+
+    @Test func flatConfigWorksWithoutSections() throws {
+        let (config, warnings) = try Config.parse("""
+            shortcut_key = "control+option"
+            gaps = 14
+            workspaces = ["Work", "Personal"]
+            ignore = ["Finder"]
+            workspace_overlay = true
+            auto_update = false
+
+            [shortcuts]
+            "option+f" = "zoom toggle"
+            "shortcut+b" = "off"
+
+            [[app]]
+            name = "Slack"
+            workspace = "Work"
+            """)
+        #expect(warnings.isEmpty)
+        #expect(config.mod == [.control, .option])
+        #expect(config.layout.innerGap == 14)
+        #expect(config.layout.outerGap == 14)
+        #expect(config.workspaces == ["Work", "Personal"])
+        #expect(!config.manages(bundleID: "com.apple.finder", appName: "Finder"))
+        #expect(config.workspaceHUD)
+        #expect(!config.autoUpdate)
+        #expect(config.bindings.contains { $0.chord == KeyChord(key: "1", modifiers: [.control, .option]) && $0.command == .workspace(.named("Work")) })
+        #expect(config.bindings.contains { $0.chord == KeyChord(key: "2", modifiers: [.control, .option]) && $0.command == .workspace(.named("Personal")) })
+        #expect(!config.bindings.contains { $0.chord == KeyChord(key: "3", modifiers: [.control, .option]) })
+        #expect(config.bindings.contains { $0.chord == KeyChord(key: "f", modifiers: .option) && $0.command == .zoom(.toggle) })
+        #expect(!config.bindings.contains { $0.command == .menuBar(.toggle) })
+        #expect(config.rule(bundleID: nil, appName: "Slack", title: "")?.workspace == "Work")
+    }
+
+    @Test func removedGlowKeysWarnWithoutFailing() throws {
+        let (_, warnings) = try Config.parse("""
+            [appearance]
+            focus_glow = true
+            glow_intensity = 0.7
+            glow_color = "gold"
+            """)
+        #expect(warnings.count == 3)
+    }
 }
 
 @Suite struct CommandTests {
@@ -160,9 +203,17 @@ import Testing
         }
     }
 
-    @Test func aMinimisedWindowComesBackWithoutTheDock() {
-        let binding = Config.defaultBindings(mod: .option).first { $0.command == .restore(nil) }
-        #expect(binding?.chord == (try? KeyChord.parse("mod+shift+m", mod: .option)))
+    @Test func defaultsStayFocusedOnCoreActions() {
+        let bindings = Config.defaultBindings(mod: .option)
+        #expect(bindings.count == 27)
+        let rows = ShortcutSummary.rows(for: bindings)
+        #expect(rows.map(\.title) == [
+            "Go to workspace",
+            "Send window to workspace",
+            "Focus neighbouring window",
+            "Swap with neighbouring window",
+            "Open the workspace menu",
+        ])
     }
 
     @Test func errorsAreReadable() {

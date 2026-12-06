@@ -89,7 +89,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     private func keysStep() -> [NSView] {
         let rows = ShortcutSummary.rows(for: controller.config.bindings)
-        let wanted = ["Go to workspace", "Send window to workspace", "Focus neighbouring window", "Swap with neighbouring window", "Zoom window", "Open the workspace menu"]
+        let wanted = ["Go to workspace", "Send window to workspace", "Focus neighbouring window", "Swap with neighbouring window", "Open the workspace menu"]
         let grid = NSGridView(views: wanted.compactMap { title -> [NSView]? in
             guard let row = rows.first(where: { $0.title == title }), let chord = row.chords.first else { return nil }
             return [label(row.title, size: 13), label(chord, size: 13, color: .secondaryLabelColor, monospaced: true)]
