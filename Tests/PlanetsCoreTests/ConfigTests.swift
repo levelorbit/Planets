@@ -63,6 +63,41 @@ import Testing
         #expect(focusLeft?.chord == KeyChord(key: "h", modifiers: [.control, .option]))
     }
 
+    @Test(arguments: 1...Modifiers.hyper.rawValue)
+    func everyModifierKeepsNavigationDistinctFromMovement(_ mask: Int) {
+        let mod = Modifiers(rawValue: mask)
+        let bindings = Config.defaultBindings(mod: mod, workspaces: ["Work", "Home"])
+        #expect(Set(bindings.map(\.chord)).count == bindings.count)
+        func command(_ key: String, _ modifiers: Modifiers) -> Command? {
+            bindings.last { $0.chord == KeyChord(key: key, modifiers: modifiers) }?.command
+        }
+        #expect(command("h", mod) == .focus(.left))
+        #expect(command("1", mod) == .workspace(.named("Work")))
+        #expect(command("2", mod) == .workspace(.named("Home")))
+        #expect(command("b", mod) == .menuBar(.toggle))
+        if mask.nonzeroBitCount > 1 { #expect(command("left", mod) == .focus(.left)) }
+        if mod.contains(.shift) {
+            #expect(bindings.allSatisfy { $0.chord.modifiers == mod })
+        } else {
+            #expect(command("h", mod.union(.shift)) == .move(.left))
+            #expect(command("2", mod.union(.shift)) == .moveToWorkspace(.named("Home"), follow: false))
+        }
+    }
+
+    @Test(arguments: ["hyper", "meh", "shift", "control+shift"])
+    func shiftBasedShortcutsCanBeOverriddenAndUnbound(_ modifier: String) throws {
+        let (config, _) = try Config.parse("""
+            shortcut_key = "\(modifier)"
+            [shortcuts]
+            "mod+h" = "none"
+            "mod+1" = "balance"
+            "mod+f1" = "move-to-workspace 1"
+            """)
+        #expect(!config.bindings.contains { $0.chord.key == "h" })
+        #expect(config.bindings.filter { $0.chord.key == "1" }.map(\.command) == [.balance])
+        #expect(config.bindings.first { $0.chord.key == "f1" }?.command == .moveToWorkspace(.named("1"), follow: false))
+    }
+
     @Test func keysOverrideAddAndUnbind() throws {
         let (config, _) = try Config.parse("""
             [keys]

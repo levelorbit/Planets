@@ -187,45 +187,28 @@ public struct Config: Equatable, Sendable {
         WindowRule(app: "com.raycast.macos", ignore: true),
     ]
 
-    public static let defaultBindingTable: [(String, String)] = {
-        var table: [(String, String)] = [
-            ("mod+h", "focus left"), ("mod+j", "focus down"), ("mod+k", "focus up"), ("mod+l", "focus right"),
-            ("mod+shift+h", "move left"), ("mod+shift+j", "move down"), ("mod+shift+k", "move up"), ("mod+shift+l", "move right"),
-        ]
-        for n in 1...9 {
-            table.append(("mod+\(n)", "workspace \(n)"))
-            table.append(("mod+shift+\(n)", "move-to-workspace \(n)"))
-        }
-        table.append(("mod+b", "menubar"))
-        return table
-    }()
-
-    public static let arrowBindingTable: [(String, String)] = [
-        ("mod+left", "focus left"), ("mod+down", "focus down"), ("mod+up", "focus up"), ("mod+right", "focus right"),
-        ("mod+shift+left", "move left"), ("mod+shift+down", "move down"), ("mod+shift+up", "move up"), ("mod+shift+right", "move right"),
-    ]
-
     public static func defaultBindings(mod: Modifiers, workspaces: [String] = (1...9).map(String.init)) -> [KeyBinding] {
         var bindings: [KeyBinding] = []
-        func add(_ chordText: String, _ command: Command) {
-            guard let chord = try? KeyChord.parse(chordText, mod: mod) else { return }
-            bindings.append(KeyBinding(chord: chord, command: command))
+        func bind(_ key: String, _ command: Command, shifted: Command? = nil) {
+            bindings.append(KeyBinding(chord: KeyChord(key: key, modifiers: mod), command: command))
+            if let shifted, !mod.contains(.shift) {
+                bindings.append(KeyBinding(chord: KeyChord(key: key, modifiers: mod.union(.shift)), command: shifted))
+            }
         }
         let directions: [(String, String, Direction)] = [
             ("h", "left", .left), ("j", "down", .down), ("k", "up", .up), ("l", "right", .right),
         ]
-        for (letter, _, direction) in directions { add("mod+\(letter)", .focus(direction)) }
-        for (letter, _, direction) in directions { add("mod+shift+\(letter)", .move(direction)) }
-        for (index, name) in workspaces.prefix(9).enumerated() {
-            let n = index + 1
-            add("mod+\(n)", .workspace(.named(name)))
-            add("mod+shift+\(n)", .moveToWorkspace(.named(name), follow: false))
+        for (letter, _, direction) in directions {
+            bind(letter, .focus(direction), shifted: .move(direction))
         }
-        add("mod+b", .menuBar(.toggle))
-        let modifierCount = [Modifiers.command, .option, .control, .shift].filter { mod.contains($0) }.count
-        if modifierCount > 1 {
-            for (_, arrow, direction) in directions { add("mod+\(arrow)", .focus(direction)) }
-            for (_, arrow, direction) in directions { add("mod+shift+\(arrow)", .move(direction)) }
+        for (index, name) in workspaces.prefix(9).enumerated() {
+            bind(String(index + 1), .workspace(.named(name)), shifted: .moveToWorkspace(.named(name), follow: false))
+        }
+        bind("b", .menuBar(.toggle))
+        if mod.rawValue.nonzeroBitCount > 1 {
+            for (_, arrow, direction) in directions {
+                bind(arrow, .focus(direction), shifted: .move(direction))
+            }
         }
         return bindings
     }
