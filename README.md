@@ -37,6 +37,33 @@ Choose **Find Window** in the menu to jump to a window by title. It includes hid
 
 Config: `~/.config/planets/planets.toml` (reloads on save). Run `planet config check` to validate and `planet help` for CLI commands.
 
+## Planets Lab
+
+Run `./scripts/lab.sh` to open three test windows and a control panel. The Lab runs the Planets layout engine and Accessibility observer on its own windows. It leaves your running copy of Planets, saved layout, and keyboard shortcuts alone. No VM or screen recording permission is needed.
+
+Drag a window edge to resize the split, or drag its title bar to swap tiles. Use ⌘1 and ⌘2 to switch workspaces, ⌘L for the panel, ⌘R to run checks, and ⌘Q to quit. ⌘F adds a round trip through a real full-screen Space. Launch the Lab on a regular desktop for this test so macOS returns both tiles to the same Space.
+
+For a pass/fail report in the terminal, run one of these commands in a logged-in desktop session.
+
+```sh
+./scripts/lab.sh --check
+./scripts/lab.sh --check --full-screen
+```
+
+The checks measure how closely the other tile follows a continuous drag, time full-screen navigation in both directions, and sample window bounds and stacking order during switches. They can detect gaps and mixed layouts. Use the VM suites for pixel-level flicker checks, global shortcuts, and interactions between different apps.
+
+### Check instant switching
+
+On a single display, Planets uses macOS gesture events to switch between existing full-screen Spaces. Other display configurations and unsupported systems use normal macOS navigation. Entering or exiting full screen with the green button still uses the app’s own animation.
+
+The standalone Lab uses normal navigation. For the fast path, run the following diagnostic with a copy of Planets that already has Accessibility access. Start on one display with a single desktop and no full-screen apps.
+
+```sh
+/Applications/Planets.app/Contents/MacOS/Planets --check-spaces
+```
+
+This opens two test windows, creates one temporary full-screen Space, then switches between them and measures how quickly each window gets keyboard focus. Both must take less than 100 ms to pass. The diagnostic exits without starting a second window manager. Use `planet query performance` for Space timings during normal use.
+
 ## Recovery
 
 Hidden workspace windows park off-screen and restore on quit.

@@ -1,0 +1,200 @@
+import AppKit
+import PlanetsCore
+import PlanetsPrivate
+
+extension Lab {
+    func checks(fullScreen: Bool) async {
+        func check(_ name: String, _ ok: Bool) {
+            trace("\(name) active \(NSApp.isActive) key \(NSApp.keyWindow?.title ?? "-") main \(NSApp.mainWindow?.title ?? "-") front \(manager.frontFullScreenWindow() ?? 0) moving \(Spaces.isMoving)")
+            results.append(Result(name: name, passed: ok))
+            print("\(ok ? "PASS" : "FAIL")  \(name)")
+        }
+        let ids = windows.map { WindowID($0.windowNumber) }
+        func bounds(_ id: WindowID) -> CGRect {
+            var frame = CGRect.zero
+            return planets_window_bounds(id, &frame) ? frame : .null
+        }
+        func visible(_ id: WindowID) -> Bool { area.contains(bounds(id).center) }
+        func wait(_ seconds: Double = 1.5, until condition: () -> Bool) async -> Bool {
+            let deadline = ContinuousClock.now + .seconds(seconds)
+            repeat {
+                if condition() { return true }
+                try? await Task.sleep(for: .milliseconds(6))
+            } while ContinuousClock.now < deadline
+            return condition()
+        }
+        detail = "Checking layout"
+        select("1")
+        manager.perform(.balance)
+        let pair = Array(ids.prefix(2))
+        guard await wait(until: { pair.allSatisfy(visible) && !visible(ids[2]) && self.manager.world.windows.count == 3 }) else {
+            check("Three windows on two workspaces", false)
+            return
+        }
+        let first = pair[0], second = pair[1]
+        let aligned = await wait {
+            var model = self.manager.world
+            let placements = model.placements()
+            return pair.allSatisfy { id in
+                guard case .frame(let frame) = placements[id] else { return false }
+                return bounds(id).isClose(to: frame)
+            }
+        }
+        let baseline = bounds(first)
+        trace("baseline \(baseline)")
+        check("Separate tiles", aligned && !bounds(first).intersects(bounds(second)))
+        let panels = WindowFinder.discover(excluding: Set(ids), config: Config(), onlyPID: getpid())
+        check("Find accessory panel", panels.contains { $0.id == WindowID(panel.windowNumber) })
+        manager.activate(second)
+        check("Keyboard focus", await wait { self.windows[1].isKeyWindow })
+        let horizontal = abs(baseline.midX - bounds(second).midX) > 5
+        manager.perform(.resize(horizontal ? .width : .height, 64))
+        check("Resize by 64 pt", await wait {
+            let current = bounds(first)
+            return horizontal ? abs(current.width - baseline.width + 64) < 2 : abs(current.height - baseline.height + 64) < 2
+        })
+        manager.perform(.balance)
+        check("Restore split", await wait { bounds(first).isClose(to: baseline) })
+        trace("restored \(bounds(first))")
+        let start = bounds(first)
+        let neighbor = bounds(second)
+        manager.beginLiveResize(first)
+        var followed = true
+        for delta: CGFloat in [36, 72, -36, 0] {
+            var frame = start
+            if horizontal {
+                frame.size.width += delta
+                if start.midX > neighbor.midX { frame.origin.x -= delta }
+            } else {
+                frame.size.height += delta
+                if start.midY > neighbor.midY { frame.origin.y -= delta }
+            }
+            windows[0].setFrame(Displays.toAppKit(frame), display: true)
+            let moved = await wait(0.4) {
+                self.manager.pointerMoved(to: frame.center)
+                let other = bounds(second)
+                return horizontal ? abs(other.width - neighbor.width + delta) < 2 : abs(other.height - neighbor.height + delta) < 2
+            }
+            if !moved { followed = false }
+        }
+        manager.pointerUp(at: start.center)
+        check("Shared edge and reversal", followed && bounds(first).isClose(to: start))
+        let edge = horizontal
+            ? CGPoint(x: start.midX < neighbor.midX ? start.maxX : start.minX, y: start.midY)
+            : CGPoint(x: start.midX, y: start.midY < neighbor.midY ? start.maxY : start.minY)
+        manager.pointerDown(at: edge)
+        manager.beginLiveResize(first)
+        var misses = 0
+        var worst: CGFloat = 0
+        let interval = Duration.seconds(1.0 / Double(windows[0].screen?.maximumFramesPerSecond ?? 60))
+        for i in 1...32 {
+            let delta = CGFloat(min(i, 32 - i)) * 5
+            var frame = start
+            var pointer = edge
+            if horizontal {
+                frame.size.width += delta
+                if start.midX > neighbor.midX { frame.origin.x -= delta }
+                pointer.x += start.midX > neighbor.midX ? -delta : delta
+            } else {
+                frame.size.height += delta
+                if start.midY > neighbor.midY { frame.origin.y -= delta }
+                pointer.y += start.midY > neighbor.midY ? -delta : delta
+            }
+            manager.pointerMoved(to: pointer)
+            windows[0].setFrame(Displays.toAppKit(frame), display: true)
+            try? await Task.sleep(for: interval)
+            let other = bounds(second)
+            let error = abs(horizontal ? other.width - neighbor.width + delta : other.height - neighbor.height + delta)
+            if error > 1 { misses += 1 }
+            worst = max(worst, error)
+        }
+        manager.pointerUp(at: edge)
+        let returned = await wait { bounds(second).isClose(to: neighbor) && bounds(first).isClose(to: start) }
+        check("Drag · \(misses)/32 late · \(Int(worst)) pt max", returned && worst <= 10 && misses <= 4)
+        detail = "Checking rapid switches"
+        var gaps = 0, mixed = 0, switches = 0
+        let samples = pair.flatMap { id in
+            let rect = bounds(id).insetBy(dx: 8, dy: 8)
+            return [rect.center, rect.origin, CGPoint(x: rect.maxX, y: rect.maxY)]
+        }
+        var times = [Int]()
+        for step in 0..<12 {
+            let start = ContinuousClock.now
+            let single = step.isMultiple(of: 2)
+            select(single ? "2" : "1")
+            let settled = await wait(0.65) {
+                let stack = NSApp.orderedWindows.map { WindowID($0.windowNumber) }.filter(ids.contains).map { ($0, bounds($0)) }
+                let hits = samples.compactMap { point in stack.first { $0.1.contains(point) }?.0 }
+                if hits.count != samples.count { gaps += 1 }
+                if hits.contains(ids[2]), hits.contains(where: pair.contains) {
+                    trace("mixed step \(step) \(stack) \(hits)")
+                    mixed += 1
+                }
+                return self.workspace == (single ? "2" : "1") && visible(ids[2]) == single && pair.allSatisfy { visible($0) != single }
+            }
+            if settled { switches += 1 }
+            times.append(Int((ContinuousClock.now - start) / .milliseconds(1)))
+            if !settled { break }
+        }
+        select("1")
+        check("\(switches)/12 switches · max \(times.max() ?? 0) ms", switches == 12)
+        check("\(gaps) uncovered · \(mixed) mixed samples", switches == 12 && gaps == 0 && mixed == 0)
+        guard switches == 12 else { return }
+        detail = "Recovering a minimised tile"
+        let original = pair.map(bounds)
+        windows[1].miniaturize(nil)
+        let found = await wait { self.manager.awayWindows[second]?.reason == .minimized }
+        if found { manager.restore(second) }
+        else { windows[1].deminiaturize(nil) }
+        let restored = await wait {
+            self.manager.awayWindows[second] == nil && self.windows[1].isKeyWindow &&
+                zip(pair, original).allSatisfy { bounds($0).isClose(to: $1) }
+        }
+        check("Recover minimised tile", found && restored)
+        guard fullScreen, restored else { return }
+        detail = "Checking full screen"
+        manager.activate(first)
+        guard await wait(until: { self.windows[0].isKeyWindow }) else { return check("Select first tile", false) }
+        let before = pair.map(bounds)
+        let window = windows[0]
+        let home = Spaces.space(of: second)
+        trace("lab home \(home ?? 0) active \(planets_active_space()) full \(Spaces.fullScreenInFront)")
+        window.toggleFullScreen(nil)
+        let entered = await wait(4) { self.manager.frontFullScreenWindow() == first }
+        try? await Task.sleep(for: .milliseconds(800))
+        if entered {
+            let out = ContinuousClock.now
+            manager.cycleAcrossSpaces(to: second)
+            let left = await wait(3) { !Spaces.isMoving && planets_active_space() == home && self.windows[1].isKeyWindow }
+            let outMS = Int((ContinuousClock.now - out) / .milliseconds(1))
+            trace("desktop \(left) active \(NSApp.isActive) key \(NSApp.keyWindow?.title ?? "-") front \(manager.frontFullScreenWindow() ?? 0) moving \(Spaces.isMoving)")
+            try? await Task.sleep(for: .milliseconds(300))
+            let into = ContinuousClock.now
+            manager.cycleAcrossSpaces(to: first)
+            let back = await wait(3) { !Spaces.isMoving && self.manager.frontFullScreenWindow() == first }
+            let inMS = Int((ContinuousClock.now - into) / .milliseconds(1))
+            check("Full screen ↔ desktop · \(outMS)/\(inMS) ms", left && back)
+            try? await Task.sleep(for: .milliseconds(300))
+            let start = ContinuousClock.now
+            select("2")
+            let switched = await wait(3) { !Spaces.isMoving && planets_active_space() == home && self.windows[2].isKeyWindow }
+            let desktopMS = Int((ContinuousClock.now - start) / .milliseconds(1))
+            try? await Task.sleep(for: .milliseconds(300))
+            let returning = ContinuousClock.now
+            select("1")
+            let arrived = await wait(3) { !Spaces.isMoving && self.manager.frontFullScreenWindow() == first && window.isKeyWindow }
+            let backMS = Int((ContinuousClock.now - returning) / .milliseconds(1))
+            check("Workspaces · \(desktopMS)/\(backMS) ms", switched && arrived)
+        } else {
+            check("Enter full screen", false)
+        }
+        try? await Task.sleep(for: .milliseconds(600))
+        if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+        let sameLayout = await wait(4) {
+            !window.styleMask.contains(.fullScreen) && self.manager.fullScreenWindows.isEmpty &&
+                zip(pair, before).allSatisfy { bounds($0).isClose(to: $1) && Spaces.space(of: $0) == planets_active_space() }
+        }
+        trace("after exit active \(planets_active_space()) pair \(pair.map { Spaces.space(of: $0) ?? 0 }) before \(before) after \(pair.map(bounds))")
+        check("Original sides and sizes", sameLayout)
+    }
+}
