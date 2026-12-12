@@ -40,6 +40,7 @@ final class AppObserver: @unchecked Sendable {
     private var known: [WindowID: CGRect] = [:]
     private var fullScreen: Set<WindowID> = []
     private var reportedFocus: WindowID?
+    private var liveTiles = Set<WindowID>()
     private var enhanced = false
     private var enhancedReadAt: ContinuousClock.Instant?
     private var stopped = false
@@ -62,7 +63,7 @@ final class AppObserver: @unchecked Sendable {
         thread.perform { [self] in
             stopped = true
             if let observer {
-                CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), .defaultMode)
+                CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), .commonModes)
             }
             observer = nil
             windows = [:]
@@ -102,7 +103,7 @@ final class AppObserver: @unchecked Sendable {
             return
         }
         AXObserverAddNotification(created, app, kAXMainWindowChangedNotification as CFString, refcon)
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(created), .defaultMode)
+        CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(created), .commonModes)
         observer = created
         scan()
     }
@@ -116,6 +117,10 @@ final class AppObserver: @unchecked Sendable {
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delays[attempt]) { [self] in
             thread.perform { [self] in setUp(attempt: attempt + 1) }
         }
+    }
+
+    func trackResize(of tiles: Set<WindowID>) {
+        thread.perform { [self] in liveTiles = tiles }
     }
 
     func rescan() {
@@ -134,15 +139,20 @@ final class AppObserver: @unchecked Sendable {
         for element in elements {
             guard let id = element.windowID else { continue }
             seen.insert(id)
-            if windows[id] == nil { track(element, id: id) }
+            track(element, id: id)
             snapshots.append(snapshot(element, id: id))
         }
-        for id in windows.keys where !seen.contains(id) { untrack(id) }
+        for id in windows.keys where !seen.contains(id) {
+            if Spaces.space(of: id) != nil { continue }
+            untrack(id)
+        }
         send(.discovered(snapshots))
         readEnhancedUI()
     }
 
     private func track(_ element: AXUIElement, id: WindowID) {
+        guard windows[id] != element else { return }
+        untrack(id)
         windows[id] = element
         ids[element] = id
         AXUIElementSetMessagingTimeout(element, 1.0)
@@ -157,6 +167,7 @@ final class AppObserver: @unchecked Sendable {
         guard let element = windows.removeValue(forKey: id) else { return }
         ids[element] = nil
         known[id] = nil
+        fullScreen.remove(id)
         if let observer {
             for name in Self.windowNotifications {
                 AXObserverRemoveNotification(observer, element, name as CFString)
@@ -177,7 +188,7 @@ final class AppObserver: @unchecked Sendable {
         switch notification {
         case kAXWindowCreatedNotification:
             guard let id = element.windowID else { return }
-            if windows[id] == nil { track(element, id: id) }
+            track(element, id: id)
             send(.created(snapshot(element, id: id)))
         case kAXUIElementDestroyedNotification:
             guard let id = ids[element] else { return }
@@ -190,7 +201,16 @@ final class AppObserver: @unchecked Sendable {
             let id = app.element(kAXFocusedWindowAttribute)?.windowID
             if id != reportedFocus { reportFocus(id) }
         case kAXWindowMovedNotification, kAXWindowResizedNotification:
-            guard let id = ids[element] ?? element.windowID, windows[id] != nil, let frame = element.frame else { return }
+            guard let id = ids[element] ?? element.windowID, windows[id] != nil else { return }
+            if liveTiles.contains(id) {
+                var frame = CGRect.zero
+                if planets_window_bounds(id, &frame), known[id] != frame {
+                    known[id] = frame
+                    send(.frameChanged(id, frame))
+                }
+                return
+            }
+            guard let frame = element.frame else { return }
             known[id] = frame
             if notification == kAXWindowResizedNotification || fullScreen.contains(id) {
                 let isFullScreen = element.bool("AXFullScreen") == true
@@ -253,7 +273,11 @@ final class AppObserver: @unchecked Sendable {
         if enhanced { app.set("AXEnhancedUserInterface", false) }
         for op in ops {
             guard let element = windows[op.id] else { continue }
-            let current = known[op.id]
+            var current = known[op.id]
+            if current == op.frame, !op.park {
+                var actual = CGRect.zero
+                current = planets_window_bounds(op.id, &actual) ? actual : nil
+            }
             if op.park {
                 if element.setPosition(op.frame.origin) != .success { element.setPosition(op.frame.origin) }
                 known[op.id] = CGRect(origin: op.frame.origin, size: current?.size ?? op.frame.size)
@@ -262,7 +286,7 @@ final class AppObserver: @unchecked Sendable {
             let resize = current?.size != op.frame.size
             let grows = current.map { op.frame.width > $0.width + 0.5 || op.frame.height > $0.height + 0.5 } ?? true
             if resize, !grows { element.setSize(op.frame.size) }
-            element.setPosition(op.frame.origin)
+            if current?.origin != op.frame.origin || resize && !grows { element.setPosition(op.frame.origin) }
             if resize, grows { element.setSize(op.frame.size) }
             known[op.id] = op.frame
         }
@@ -279,17 +303,20 @@ final class AppObserver: @unchecked Sendable {
         enhanced = app.bool("AXEnhancedUserInterface") == true
     }
 
-    func finishFocus(_ id: WindowID, raise: Bool, keyAlreadySet: Bool) {
+    func focus(_ id: WindowID, raise: Bool, onMiss: (@MainActor @Sendable () -> Void)? = nil) {
         thread.perform { [self] in
-            guard let element = windows[id] else { return }
-            let start = ContinuousClock.now
-            defer { trace("ax \(appName): focusing \(id) took \(Self.milliseconds(since: start))") }
-            if !keyAlreadySet {
-                element.set(kAXMainAttribute, true)
+            guard let element = windows[id], !stopped else {
+                if let onMiss { DispatchQueue.main.async(execute: onMiss) }
+                return
+            }
+            let main = element.set(kAXMainAttribute, true)
+            if planets_front_process() != pid, app.set(kAXFrontmostAttribute, true) != .success {
                 let pid = self.pid
                 DispatchQueue.main.async { NSRunningApplication(processIdentifier: pid)?.activate() }
             }
-            if raise { element.perform(kAXRaiseAction) }
+            let raised = raise ? element.perform(kAXRaiseAction) : nil
+            if let onMiss, main != .success, raised != .success { DispatchQueue.main.async(execute: onMiss) }
+            trace("ax \(appName) focus \(id) main \(main.rawValue) raise \(raised?.rawValue ?? -1)")
         }
     }
 

@@ -84,7 +84,7 @@ struct SetupCheck: Identifiable, Equatable, Codable {
             checks.append(SetupCheck(
                 id: "space-shortcuts",
                 title: "Turn on the Space shortcuts",
-                detail: "“Move left a space” and “Move right a space”, under Keyboard Shortcuts › Mission Control. Planets swipes between Spaces itself; these are its fallback if a swipe goes unheeded.",
+                detail: "Under Keyboard Shortcuts › Mission Control, enable “Move left a space” and “Move right a space”. Planets uses them when macOS can’t switch directly to a window.",
                 status: .optional,
                 settingsURL: keyboard,
                 place: "Keyboard"

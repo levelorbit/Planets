@@ -106,28 +106,43 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
         switch self {
         case .leaf(let id):
             result[id] = rect
-        case .split(let axis, let ratio, let first, let second):
-            var resolved = Self.resolvedAxis(axis, for: rect)
-            var adjusted = ratio
-            if !minimums.isEmpty {
-                func room(_ along: Axis) -> (ratio: Double, fits: Bool) {
-                    let (a, b) = rect.split(along, ratio: ratio, gap: gap)
-                    let length = Double((along == .horizontal ? rect.width : rect.height) - gap)
-                    return Self.ratio(ratio, length: length,
-                                      first: Double(first.minimum(along: along, in: a, gap: gap, minimums: minimums)),
-                                      second: Double(second.minimum(along: along, in: b, gap: gap, minimums: minimums)))
-                }
-                var choice = room(resolved)
-                if axis == nil, !choice.fits, case let other = room(resolved.flipped), other.fits {
-                    resolved = resolved.flipped
-                    choice = other
-                }
-                adjusted = choice.ratio
-            }
+        case .split(_, _, let first, let second):
+            let (resolved, adjusted) = division(in: rect, gap: gap, minimums: minimums)
             let (a, b) = rect.split(resolved, ratio: adjusted, gap: gap)
             first.collectFrames(in: a, gap: gap, minimums: minimums, into: &result)
             second.collectFrames(in: b, gap: gap, minimums: minimums, into: &result)
         }
+    }
+
+    private func division(in rect: CGRect, gap: CGFloat, minimums: [WindowID: CGSize]) -> (Axis, Double) {
+        guard case .split(let axis, let ratio, let first, let second) = self else { preconditionFailure() }
+        var resolved = Self.resolvedAxis(axis, for: rect)
+        var adjusted = ratio
+        if !minimums.isEmpty {
+            func room(_ along: Axis) -> (ratio: Double, fits: Bool) {
+                let (a, b) = rect.split(along, ratio: ratio, gap: gap)
+                let length = Double((along == .horizontal ? rect.width : rect.height) - gap)
+                return Self.ratio(ratio, length: length,
+                                  first: Double(first.minimum(along: along, in: a, gap: gap, minimums: minimums)),
+                                  second: Double(second.minimum(along: along, in: b, gap: gap, minimums: minimums)))
+            }
+            var choice = room(resolved)
+            if axis == nil, !choice.fits, case let other = room(resolved.flipped), other.fits {
+                resolved = resolved.flipped
+                choice = other
+            }
+            adjusted = choice.ratio
+        }
+        return (resolved, adjusted)
+    }
+
+    func fixedDivisions(in rect: CGRect, gap: CGFloat, minimums: [WindowID: CGSize]) -> DwindleNode {
+        guard case .split(_, _, let first, let second) = self else { return self }
+        let (axis, ratio) = division(in: rect, gap: gap, minimums: minimums)
+        let (a, b) = rect.split(axis, ratio: ratio, gap: gap)
+        return .split(axis: axis, ratio: ratio,
+                      first: first.fixedDivisions(in: a, gap: gap, minimums: minimums),
+                      second: second.fixedDivisions(in: b, gap: gap, minimums: minimums))
     }
 
     static func ratio(_ ratio: Double, length: Double, first: Double, second: Double) -> (ratio: Double, fits: Bool) {

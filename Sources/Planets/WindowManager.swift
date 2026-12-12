@@ -29,6 +29,9 @@ final class WindowManager {
     private var passOf: [WindowID: Int] = [:]
     private var passes = 0
     private var parked: Set<WindowID> = []
+    private var pendingParks: [WindowID: FrameOp] = [:]
+    private var handoff: Task<Void, Never>?
+    private var focusOnArrival: String?
     private var ignored: Set<WindowID> = []
     private var remembered: [WindowID: String] = [:]
     private var rememberedFloating: Set<WindowID> = []
@@ -40,7 +43,6 @@ final class WindowManager {
     private var launchMemoryActive: Bool {
         !launchMemory.isEmpty && (startupWaitsForUnlock || launchMemoryUntil.map { ContinuousClock.now < $0 } == true)
     }
-    private var spaceChangedAt: ContinuousClock.Instant?
 
     struct FullScreenWindow: Equatable {
         var pid: pid_t
@@ -75,15 +77,12 @@ final class WindowManager {
     private var offscreen: [WindowID: (pid: pid_t, frame: CGRect)] = [:]
     private var backgroundTabs: Set<WindowID> = []
     private var reportedAt: [WindowID: ContinuousClock.Instant] = [:]
-    private var adjusting: [WindowID: CGRect] = [:]
-    private var liveFrames: [WindowID: CGRect] = [:]
+    private var adjusting: WindowID?
+    private var resize: World.Resize?
+    private var resizeApps = Set<pid_t>()
+    private var lastResizeFrame: CGRect?
     private var moveOrigin: (id: WindowID, frames: [WindowID: CGRect])?
     private var liveSwapTarget: WindowID?
-    private var liveInFlight = false
-    private var livePending = false
-    private var liveStart: [WindowID: CGRect] = [:]
-    private var liveShown: [WindowID: CGRect] = [:]
-    private var adjustTimer: Timer?
     private var snapBack: Set<WindowID> = []
     private var snapBackScheduled = false
     private var reparkCounts: [WindowID: (count: Int, since: ContinuousClock.Instant)] = [:]
@@ -93,10 +92,7 @@ final class WindowManager {
     private var dragInFlight = false
     private var dragPending: CGPoint?
     private var press: CGPoint?
-    private var userMove: TitleBarMove?
-    private var settleMove: DispatchWorkItem?
     private var gestureWatch: Timer?
-    private var userResize: WindowID?
     var onFollowPointer: ((Bool) -> Void)?
     private var capCandidates: [WindowID: CGSize] = [:]
     private var minCandidates: [WindowID: CGSize] = [:]
@@ -159,7 +155,10 @@ final class WindowManager {
             center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
                 guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
                 let pid = app.processIdentifier
-                MainActor.assumeIsolated { self?.observers[pid]?.reportFocusedWindow() }
+                MainActor.assumeIsolated {
+                    self?.observe(app)
+                    self?.observers[pid]?.reportFocusedWindow()
+                }
             },
             DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.screenUnlocked() }
@@ -185,6 +184,11 @@ final class WindowManager {
     }
 
     func restoreAllWindows() {
+        Spaces.cancel()
+        focusOnArrival = nil
+        handoff?.cancel()
+        handoff = nil
+        pendingParks.removeAll()
         let group = DispatchGroup()
         var batches: [pid_t: [FrameOp]] = [:]
         let monitor = world.monitor(world.focusedMonitor) ?? world.monitors.first
@@ -240,6 +244,23 @@ final class WindowManager {
         guard observers[pid] == nil, isEnabled, pid != ProcessInfo.processInfo.processIdentifier,
               app.activationPolicy == .regular,
               config.manages(bundleID: app.bundleIdentifier, appName: app.localizedName ?? "") else { return }
+        attach(app)
+    }
+
+    #if PLANETS_LAB
+    func startLab(on monitor: Monitor) {
+        savesState = false
+        world.setMonitors([monitor])
+        attach(.current)
+        let center = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.spaceChanged() }
+        })
+    }
+    #endif
+
+    private func attach(_ app: NSRunningApplication) {
+        let pid = app.processIdentifier
         let observer = AppObserver(app: app) { [weak self] event in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.handle(event, pid: pid) }
@@ -329,52 +350,31 @@ final class WindowManager {
         lookAgainAfterWaking()
     }
 
-    private var spaceSettling: Bool {
-        spaceChangedAt.map { ContinuousClock.now - $0 < .seconds(2) } ?? false
-    }
-
-    private var settledPass: DispatchWorkItem?
-
-    private func reconcileWhenSpaceSettles() {
-        guard settledPass == nil, let changed = spaceChangedAt else { return }
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                self?.settledPass = nil
-                self?.reconcile(label: "space settled")
-            }
-        }
-        settledPass = work
-        let wait = max(0.1, 2.1 - (ContinuousClock.now - changed) / .seconds(1))
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
-    }
+    private var spaceSettling: Bool { spaceRefresh != nil || Spaces.isMoving }
+    private var spaceRefresh: Task<Void, Never>?
 
     private func spaceChanged() {
-        spaceChangedAt = .now
         if startupWaitsForUnlock, !Self.screenLocked, !Spaces.fullScreenInFront {
             startupWaitsForUnlock = false
             launchMemoryUntil = .now + .seconds(15)
         }
-        rescanAll()
-        for delay in [0.6, 1.5] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                MainActor.assumeIsolated { self?.rescanAll() }
-            }
-        }
-        for delay in [0.1, 0.35, 0.8, 2.2] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                MainActor.assumeIsolated {
-                    self?.checkTiledFrames()
-                    if delay < 1 { self?.scheduleParkingCheck(after: 0) }
-                }
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            MainActor.assumeIsolated { self?.followSpace() }
+        spaceRefresh?.cancel()
+        spaceRefresh = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled, let self else { return }
+            self.followSpace()
+            self.rescanAll()
+            try? await Task.sleep(for: .milliseconds(420))
+            guard !Task.isCancelled else { return }
+            self.spaceRefresh = nil
+            self.checkTiledFrames()
+            self.reconcile(label: "space settled")
+            self.scheduleParkingCheck(after: 0)
         }
     }
 
     private func checkTiledFrames() {
-        let tiles = lastApplied.filter { id, _ in !parked.contains(id) && adjusting[id] == nil && world.windows[id]?.isFloating == false }
+        let tiles = lastApplied.filter { id, _ in !parked.contains(id) && adjusting != id && world.windows[id]?.isFloating == false }
         guard !tiles.isEmpty else { return }
         let real = Self.windowBounds(Set(tiles.keys))
         var misplaced = false
@@ -433,7 +433,8 @@ final class WindowManager {
         switch event {
         case .discovered(let snapshots):
             guard !Self.screenLocked else { return }
-            let onScreen = Self.onScreenWindowIDs()
+            let scan = windowScan()
+            let onScreen = scan.onScreen
             let usable = snapshots.filter { snapshot in
                 switch snapshot.kind {
                 case .tile, .float: world.windows[snapshot.id] != nil || onScreen.contains(snapshot.id)
@@ -451,10 +452,13 @@ final class WindowManager {
             }
             let present = Set(usable.map(\.id))
             let waking = wokeAt.map { ContinuousClock.now - $0 < .seconds(Self.wakeGrace) } ?? false
-            let spaceChanging = spaceChangedAt.map { ContinuousClock.now - $0 < .seconds(2) } ?? false
-            let unseen = waking || spaceChanging || desktopOutOfSight(onScreen: onScreen)
+            let unseen = waking || spaceSettling || desktopOutOfSight(onScreen: onScreen)
             let listed = Set(snapshots.map(\.id))
-            let leaving = world.windows.values.filter { $0.pid == pid && !present.contains($0.id) && !(unseen && !listed.contains($0.id)) }.map(\.id)
+            let leaving = world.windows.values.filter { window in
+                guard window.pid == pid, !present.contains(window.id) else { return false }
+                if listed.contains(window.id) { return true }
+                return !unseen && Spaces.space(of: window.id) == nil
+            }.map(\.id)
             if !leaving.isEmpty {
                 log.notice("scan of \(observer.appName, privacy: .public): \(leaving.count) window(s) left, \(snapshots.count) listed")
             }
@@ -462,12 +466,15 @@ final class WindowManager {
             for id in leaving where !minimized.contains(id) {
                 let fullScreen = snapshots.first { $0.id == id }?.isFullScreen == true
                 if fullScreen { noteFullScreen(id) }
-                if spaceChanging || fullScreen { remember(id) } else if listed.contains(id) { forgetPlace(id) }
+                else if listed.contains(id) || unseen { remember(id) }
+                else { forgetPlace(id) }
             }
             putAway(minimized, reason: .minimized, refocus: false)
             removeWindows(leaving.filter { !minimized.contains($0) }, refocus: false)
             noteAwayWindows(snapshots, of: pid, appName: observer.appName, onScreen: onScreen, unseen: unseen)
-            noteFullScreenWindowsOnOtherSpaces(of: pid, appName: observer.appName)
+            if let scanWindows = scan.byPID {
+                noteFullScreenWindowsOnOtherSpaces(of: pid, appName: observer.appName, list: scanWindows[pid] ?? [])
+            }
             for snapshot in snapshots where snapshot.isFullScreen && fullScreenWindows[snapshot.id] == nil && world.windows[snapshot.id] == nil {
                 let workspace = remembered[snapshot.id] ?? launchMemory[snapshot.id]?.workspace ?? world.focusedWorkspaceName ?? world.workspaceOrder[0]
                 remembered[snapshot.id] = workspace
@@ -520,7 +527,6 @@ final class WindowManager {
             putAway([id], reason: .minimized)
         case .fullScreen(let id):
             noteFullScreen(id)
-            remember(id)
             removeWindows([id], refocus: false)
         case .restored(let snapshot):
             let fromDock = awayWindows[snapshot.id]?.reason == .minimized
@@ -580,7 +586,8 @@ final class WindowManager {
     }
 
     private func tabSibling(of snapshot: WindowSnapshot, pid: pid_t) -> WindowID? {
-        world.windows.values.first { window in
+        guard remembered[snapshot.id] == nil, launchMemory[snapshot.id] == nil, !spaceSettling else { return nil }
+        return world.windows.values.first { window in
             guard window.pid == pid, window.id != snapshot.id else { return false }
             if !parked.contains(window.id) { return window.frame.isClose(to: snapshot.frame, tolerance: 3) }
             var bounds = CGRect.zero
@@ -597,8 +604,9 @@ final class WindowManager {
             if planets_window_bounds(window.id, &frame) { bounds[window.id] = frame }
         }
         for hidden in windows where !onScreen.contains(hidden.id) && world.windows[hidden.id] != nil {
-            guard let shared = bounds[hidden.id], let front = windows.first(where: { candidate in
+            guard let shared = bounds[hidden.id], !Spaces.isOnFullScreenSpace(hidden.id), let front = windows.first(where: { candidate in
                 candidate.id != hidden.id && onScreen.contains(candidate.id) && world.windows[candidate.id] != nil
+                    && !Spaces.isOnFullScreenSpace(candidate.id)
                     && bounds[candidate.id].map { $0.isClose(to: shared, tolerance: 3) } == true
             }) else { continue }
             log.notice("\(front.appName, privacy: .public): a tab was a tile of its own; it takes its group's place")
@@ -726,7 +734,7 @@ final class WindowManager {
             let reason: AwayWindow.Reason
             if snapshot.isMinimized {
                 reason = .minimized
-            } else if hidden, saved != nil, snapshot.kind == .tile || snapshot.kind == .float, !onScreen.contains(snapshot.id) {
+            } else if hidden, snapshot.kind == .tile || snapshot.kind == .float, !onScreen.contains(snapshot.id) {
                 reason = .hidden
             } else {
                 continue
@@ -739,7 +747,7 @@ final class WindowManager {
         }
         guard !unseen else { return }
         let listed = Set(snapshots.map(\.id))
-        for (id, entry) in awayWindows where entry.pid == pid && !listed.contains(id) && (entry.reason == .minimized || !hidden) {
+        for (id, entry) in awayWindows where entry.pid == pid && !listed.contains(id) && !hidden {
             forgetAway(id)
             forgetPlace(id)
         }
@@ -759,10 +767,8 @@ final class WindowManager {
             showingFullScreen[entry.workspace] = nil
             perform(.workspace(.named(entry.workspace)))
         }
-        switch entry.reason {
-        case .minimized: observer.unminimize(id)
-        case .hidden: NSRunningApplication(processIdentifier: entry.pid)?.unhide()
-        }
+        if let app = NSRunningApplication(processIdentifier: entry.pid), app.isHidden { app.unhide() }
+        if entry.reason == .minimized { observer.unminimize(id) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.restoring?.id == id else { return }
@@ -784,6 +790,7 @@ final class WindowManager {
 
     private func consider(_ snapshot: WindowSnapshot, from observer: AppObserver) {
         if snapshot.kind == .tile || snapshot.kind == .float {
+            if fullScreenWindows[snapshot.id] != nil, Spaces.isOnFullScreenSpace(snapshot.id) { return }
             forgetFullScreen(snapshot.id)
             forgetAway(snapshot.id)
         }
@@ -849,7 +856,8 @@ final class WindowManager {
             passOf[id] = nil
             reportedAt[id] = nil
             parked.remove(id)
-            adjusting[id] = nil
+            pendingParks[id] = nil
+            if adjusting == id { endUserGesture() }
             ignored.remove(id)
         }
         reconcile(label: "close")
@@ -964,7 +972,7 @@ final class WindowManager {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 var focusedChanged = false
-                for id in ids where self.passOf[id] == pass && self.adjusting[id] == nil && self.dragging?.id != id {
+                for id in ids where self.passOf[id] == pass && self.adjusting != id && self.dragging?.id != id {
                     guard let target = self.lastApplied[id], let applied = self.appliedAt[id],
                           self.reportedAt[id].map({ $0 < applied }) ?? true else { continue }
                     var frame = CGRect.zero
@@ -982,7 +990,6 @@ final class WindowManager {
 
     private func frameReported(_ id: WindowID, _ frame: CGRect) {
         guard let window = world.windows[id] else { return }
-        if dragging == nil { noticeUserGesture(id, from: window.frame, to: frame) }
         if dragging?.id == id {
             world.noteFrame(id, frame)
             notify(.frames)
@@ -990,7 +997,7 @@ final class WindowManager {
         }
         let onScreen = world.monitors.contains { $0.frame.contains(frame.center) }
         if parked.contains(id) {
-            if onScreen { repark(id) }
+            if onScreen, pendingParks[id] == nil { repark(id) }
             return
         }
         guard onScreen else { return }
@@ -1016,6 +1023,10 @@ final class WindowManager {
         }
         guard let target = lastApplied[id] else { return }
         let justPlaced = appliedAt[id].map { ContinuousClock.now - $0 < .seconds(1) } ?? false
+        if adjusting == id || beginUserGesture(id, from: target, to: frame) {
+            if resize == nil || press == nil { updateGesture(frame) }
+            return
+        }
         if justPlaced, !frame.isClose(to: target), appliedBefore[id]?.contains(where: { frame.isClose(to: $0) }) == true { return }
         if frame.isClose(to: target) {
             minCandidates[id] = nil
@@ -1024,20 +1035,9 @@ final class WindowManager {
             if id == world.focusedWindow { notify(.frames) }
             return
         }
-        if NSEvent.pressedMouseButtons & 1 != 0, let press, liveShown[id] == nil, target.insetBy(dx: -8, dy: -8).contains(press) {
-            if adjusting[id] == nil { adjusting[id] = target }
-            startAdjustTimer()
-            followResize(id, to: frame)
-            if id == world.focusedWindow { notify(.frames) }
-            return
-        }
         let sameCorner = abs(frame.minX - target.minX) <= 2 && abs(frame.minY - target.minY) <= 2
-        if justPlaced, !adjusting.isEmpty || dragging != nil { return }
-        if justPlaced, spaceSettling {
-            lastApplied[id] = nil
-            reconcileWhenSpaceSettles()
-            return
-        }
+        if justPlaced, adjusting != nil || dragging != nil { return }
+        if justPlaced, spaceSettling { return }
         let wider = frame.width > target.width + 24, taller = frame.height > target.height + 24
         let narrower = frame.width < target.width - 24, shorter = frame.height < target.height - 24
         if justPlaced, wider || taller || narrower || shorter, let joined = joinedAt[id], ContinuousClock.now - joined < Self.opening {
@@ -1116,7 +1116,7 @@ final class WindowManager {
 
     private func checkParking() {
         guard isEnabled, !parked.isEmpty else { return }
-        let bounds = Self.windowBounds(parked)
+        let bounds = Self.windowBounds(parked.subtracting(pendingParks.keys))
         var escaped: [WindowID] = []
         for id in parked {
             guard let frame = bounds[id] else { continue }
@@ -1168,63 +1168,6 @@ final class WindowManager {
         }
     }
 
-    private func startAdjustTimer() {
-        guard adjustTimer == nil else { return }
-        adjustTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkAdjustEnded() }
-        }
-    }
-
-    private func checkAdjustEnded() {
-        guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
-        adjustTimer?.invalidate()
-        adjustTimer = nil
-        let drop = Displays.toGlobal(NSEvent.mouseLocation)
-        let gestures = adjusting, followedFrames = liveFrames
-        adjusting.removeAll()
-        for tile in liveShown.keys { lastApplied[tile] = nil }
-        liveShown.removeAll()
-        liveStart.removeAll()
-        liveFrames.removeAll()
-        for (id, start) in gestures {
-            guard let window = world.windows[id], !window.isFloating else { continue }
-            let end = window.frame
-            let followed = followedFrames[id]
-            if followed == nil && abs(end.width - start.width) < 4 && abs(end.height - start.height) < 4 {
-                finishMove(id, at: drop)
-            } else {
-                applyEdges(id, from: followed ?? start, to: end, threshold: followed == nil ? 2 : 0.5)
-            }
-            lastApplied[id] = nil
-        }
-        reconcile(label: "mouse")
-        notify(.all)
-    }
-
-    private func followResize(_ id: WindowID, to frame: CGRect) {
-        guard let start = adjusting[id], let window = world.windows[id], !window.isFloating else { return }
-        let last = liveFrames[id] ?? start
-        guard abs(frame.width - last.width) > 1 || abs(frame.height - last.height) > 1 else { return }
-        applyEdges(id, from: last, to: frame, threshold: 0.5)
-        liveFrames[id] = frame
-        requestLivePass()
-    }
-
-    private func applyEdges(_ id: WindowID, from start: CGRect, to end: CGRect, threshold: CGFloat) {
-        let left = start.minX - end.minX, right = end.maxX - start.maxX
-        let top = start.minY - end.minY, bottom = end.maxY - start.maxY
-        if abs(left) > threshold || abs(right) > threshold {
-            abs(left) > abs(right)
-                ? world.resize(id, .width, by: left, edge: .left)
-                : world.resize(id, .width, by: right, edge: .right)
-        }
-        if abs(top) > threshold || abs(bottom) > threshold {
-            abs(top) > abs(bottom)
-                ? world.resize(id, .height, by: top, edge: .up)
-                : world.resize(id, .height, by: bottom, edge: .down)
-        }
-    }
-
     private func followMove(_ id: WindowID, pointer: CGPoint) {
         guard config.dragToSwap, let window = world.windows[id], !window.isFloating else { return }
         if moveOrigin?.id != id {
@@ -1239,7 +1182,7 @@ final class WindowManager {
         if let current = liveSwapTarget { world.swapWindows(id, current) }
         if let target { world.swapWindows(id, target) }
         liveSwapTarget = target
-        requestLivePass()
+        reconcile(label: "live")
     }
 
     private func finishMove(_ id: WindowID, at drop: CGPoint) {
@@ -1255,162 +1198,87 @@ final class WindowManager {
         world.dropWindow(id, at: drop)
     }
 
-    private func requestLivePass() {
-        if liveInFlight {
-            livePending = true
-            return
-        }
-        liveInFlight = true
-        let done: @MainActor () -> Void = { [weak self] in
-            guard let self else { return }
-            self.liveInFlight = false
-            if self.livePending {
-                self.livePending = false
-                self.requestLivePass()
-            }
-        }
-        if liveFrames.isEmpty { reconcile(label: "live", applied: done) } else { liveResizePass(done: done) }
-    }
-
-    private func liveResizePass(done: @escaping @MainActor () -> Void) {
-        let placements = world.placements()
-        var batches: [pid_t: [FrameOp]] = [:]
-        let start = ContinuousClock.now
-        for (id, placement) in placements {
-            guard case .frame(let target) = placement, adjusting[id] == nil, let window = world.windows[id], !window.isFloating,
-                  let before = liveStart[id] ?? lastApplied[id] else { continue }
-            if liveStart[id] == nil { liveStart[id] = before }
-            let shown = liveShown[id] ?? before
-            guard let (frame, fitted) = slidFrame(id, target: target, before: before, shown: shown, workspace: window.workspace),
-                  !frame.isClose(to: shown, tolerance: 0.5) else { continue }
-            let resized = !frame.size.isClose(to: shown.size, tolerance: 0.5)
-            if resized, let fitted {
-                batches[window.pid, default: []].append(FrameOp(id: id, frame: fitted, park: false))
-                batches[window.pid, default: []].append(FrameOp(id: id, frame: frame, park: true))
-            } else {
-                batches[window.pid, default: []].append(FrameOp(id: id, frame: frame, park: !resized))
-            }
-            liveShown[id] = frame
-            lastApplied[id] = frame
-            appliedAt[id] = start
-        }
-        apply(batches, done: done)
-    }
-
-    private func slidFrame(_ id: WindowID, target: CGRect, before: CGRect, shown: CGRect, workspace: String) -> (CGRect, CGRect?)? {
-        guard let area = world.usableArea(for: workspace) else { return (target, nil) }
-        let dragged = liveFrames.values.first
-        var origin = target.origin
-        var size = shown.size
-        var fitted = target
-        for horizontal in [true, false] {
-            let low = { (rect: CGRect) in horizontal ? rect.minX : rect.minY }
-            let high = { (rect: CGRect) in horizontal ? rect.maxX : rect.maxY }
-            let lowMoved = abs(low(target) - low(before)) > 0.5
-            let highMoved = abs(high(target) - high(before)) > 0.5
-            let length = high(target) - low(target)
-            if !lowMoved && !highMoved {
-                if horizontal { size.width = target.width } else { size.height = target.height }
-                continue
-            }
-            if lowMoved && highMoved { return (target, nil) }
-            var current = horizontal ? size.width : size.height
-            if current < length - 0.5 { current = min(length + 200, horizontal ? area.width : area.height) }
-            let spare = current - length
-            var start: CGFloat
-            if lowMoved {
-                if spare > 0.5, high(target) < (horizontal ? area.maxX : area.maxY) - 1 { return (target, nil) }
-                start = low(target)
-            } else {
-                if spare > 0.5 {
-                    let under = horizontal
-                        ? CGRect(x: target.maxX, y: target.minY, width: spare, height: target.height)
-                        : CGRect(x: target.minX, y: target.maxY, width: target.width, height: spare)
-                    let slack = world.settings.innerGap + 2
-                    guard let dragged, dragged.insetBy(dx: -slack, dy: -slack).contains(under) else { return (target, nil) }
-                }
-                start = low(target)
-            }
-            if horizontal {
-                size.width = current
-                origin.x = start
-                fitted.size.width = current
-                fitted.origin.x = min(max(start, area.minX), area.maxX - current)
-            } else {
-                size.height = current
-                origin.y = start
-                fitted.size.height = current
-                fitted.origin.y = min(max(start, area.minY), area.maxY - current)
-            }
-        }
-        if fitted.width == target.width { fitted.origin.x = origin.x }
-        if fitted.height == target.height { fitted.origin.y = origin.y }
-        return (CGRect(origin: origin, size: size), fitted)
-    }
-
     func pointerDown(at point: CGPoint) {
-        if userMove != nil || userResize != nil { endUserGesture() }
+        if adjusting != nil { pointerUp(at: point) }
         press = point
     }
 
-    private func noticeUserGesture(_ id: WindowID, from old: CGRect, to new: CGRect) {
-        guard userMove == nil, userResize == nil, let press, old.contains(press),
-              NSEvent.pressedMouseButtons & 1 != 0, !parked.contains(id),
-              appliedAt[id].map({ ContinuousClock.now - $0 > .milliseconds(300) }) ?? true else { return }
-        if new.size.isClose(to: old.size) {
-            guard !new.origin.equalTo(old.origin) else { return }
-            userMove = TitleBarMove(id: id, grab: press, start: old, pointer: Displays.toGlobal(NSEvent.mouseLocation))
-        } else {
-            userResize = id
-        }
+    private func beginUserGesture(_ id: WindowID, from start: CGRect, to frame: CGRect) -> Bool {
+        guard adjusting == nil, dragging == nil, let press, NSEvent.pressedMouseButtons & 1 != 0,
+              start.insetBy(dx: -8, dy: -8).contains(press), !frame.isClose(to: start, tolerance: 0.5) else { return false }
+        let pointer = Displays.toGlobal(NSEvent.mouseLocation)
+        guard hypot(pointer.x - press.x, pointer.y - press.y) >= 2 else { return false }
+        adjusting = id
         onFollowPointer?(true)
-        gestureWatch?.invalidate()
-        gestureWatch = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        gestureWatch = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, NSEvent.pressedMouseButtons & 1 == 0 else { return }
                 self.pointerUp(at: Displays.toGlobal(NSEvent.mouseLocation))
             }
         }
+        return true
+    }
+
+    func beginLiveResize(_ id: WindowID) {
+        guard resize == nil, let start = lastApplied[id], let drag = world.beginResize(id, from: start),
+              let name = world.windows[id]?.workspace, let tiles = world.workspaces[name]?.tiled else { return }
+        adjusting = id
+        resize = drag
+        resizeApps = Set(tiles.compactMap { world.windows[$0]?.pid })
+        for pid in resizeApps { observers[pid]?.trackResize(of: Set(tiles)) }
+    }
+
+    private func updateGesture(_ frame: CGRect) {
+        guard let id = adjusting, let start = lastApplied[id] else { return }
+        if resize == nil, !frame.size.isClose(to: start.size, tolerance: 0.5) {
+            beginLiveResize(id)
+        }
+        if let resize, frame != lastResizeFrame {
+            lastResizeFrame = frame
+            world.resize(resize, to: frame)
+            reconcile(label: "live")
+        }
     }
 
     func pointerMoved(to point: CGPoint) {
-        guard userMove != nil else { return }
-        guard NSEvent.pressedMouseButtons & 1 != 0 else {
-            endUserGesture()
-            return
+        guard let id = adjusting else { return }
+        if resize == nil {
+            followMove(id, pointer: point)
+        } else if let press, let frame = resize?.frame(from: press, to: point) {
+            updateGesture(frame)
+        } else {
+            var frame = CGRect.zero
+            if planets_window_bounds(id, &frame) { updateGesture(frame) }
         }
-        userMove?.update(pointer: point)
-        if let id = userMove?.id { followMove(id, pointer: point) }
-        settleMove?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.userMove != nil else { return }
-                self.userMove?.settle()
-                self.notify(.frames)
-            }
-        }
-        settleMove = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
     }
 
     func pointerUp(at point: CGPoint) {
-        if var move = userMove {
-            move.update(pointer: point)
-            move.settle()
-            if world.windows[move.id] != nil { world.noteFrame(move.id, move.frame(monitors: world.monitors)) }
+        press = nil
+        guard let id = adjusting else { return }
+        var frame = CGRect.zero
+        if planets_window_bounds(id, &frame) {
+            world.noteFrame(id, frame)
+            updateGesture(frame)
         }
+        if resize == nil { finishMove(id, at: point) }
         endUserGesture()
+        lastApplied[id] = nil
+        reconcile(label: "mouse")
+        notify(.all)
     }
 
     private func endUserGesture() {
         gestureWatch?.invalidate()
         gestureWatch = nil
-        settleMove?.cancel()
-        userMove = nil
-        userResize = nil
+        adjusting = nil
+        for pid in resizeApps { observers[pid]?.trackResize(of: []) }
+        resizeApps.removeAll()
+        lastResizeFrame = nil
+        resize = nil
+        moveOrigin = nil
+        liveSwapTarget = nil
         press = nil
         onFollowPointer?(false)
-        notify(.frames)
     }
 
     func dragBegan(_ id: WindowID, at point: CGPoint) {
@@ -1476,132 +1344,114 @@ final class WindowManager {
         notify(.all)
     }
 
-    func reconcile(label: String, applied: (@MainActor () -> Void)? = nil) {
-        guard isEnabled else { applied?(); return }
+    func reconcile(label: String) {
+        guard isEnabled else { return }
         let start = ContinuousClock.now
         passes += 1
         let pass = passes
         let placements = world.placements()
         var shows: [pid_t: [FrameOp]] = [:]
-        var parks: [FrameOp] = []
-        var leavingFrom: [WindowID: CGRect] = [:]
+        var addedParks = false
         for (id, placement) in placements {
             guard let window = world.windows[id] else { continue }
             switch placement {
             case .frame(let rect):
                 guard lastApplied[id] != rect || parked.contains(id) else { continue }
-                guard adjusting[id] == nil, dragging?.id != id else { continue }
+                guard adjusting != id, dragging?.id != id else { continue }
                 shows[window.pid, default: []].append(FrameOp(id: id, frame: rect, park: false))
                 if let previous = lastApplied[id] { appliedBefore[id] = Array(((appliedBefore[id] ?? []) + [previous]).suffix(4)) }
                 lastApplied[id] = rect
                 appliedAt[id] = start
+                pendingParks[id] = nil
                 parked.remove(id)
                 passOf[id] = pass
             case .hidden:
                 guard !parked.contains(id) else { continue }
                 let monitor = world.workspaces[window.workspace]?.lastMonitor ?? world.focusedMonitor
                 let origin = world.parkingOrigin(for: window.frame.size, on: monitor)
-                parks.append(FrameOp(id: id, frame: CGRect(origin: origin, size: window.frame.size), park: true))
-                leavingFrom[id] = lastApplied[id] ?? window.frame
+                pendingParks[id] = FrameOp(id: id, frame: CGRect(origin: origin, size: window.frame.size), park: true)
+                addedParks = true
                 parked.insert(id)
                 lastApplied[id] = nil
                 appliedAt[id] = start
                 passOf[id] = pass
             }
         }
-        guard !shows.isEmpty || !parks.isEmpty else { applied?(); return }
-        trace("pass \(pass) \(label): \(shows.values.reduce(0) { $0 + $1.count }) to show, \(parks.count) to hide")
-        let total = shows.values.reduce(0) { $0 + $1.count } + parks.count
-        let appCount = Set(shows.keys).union(parks.compactMap { world.windows[$0.id]?.pid }).count
-
-        var waitingOn: [WindowID: Set<pid_t>] = [:]
-        for park in parks {
-            let from = leavingFrom[park.id]?.insetBy(dx: 1, dy: 1) ?? .null
-            waitingOn[park.id] = Set(shows.filter { $0.value.contains { $0.frame.intersects(from) } }.keys)
+        guard !shows.isEmpty || addedParks else {
+            if handoff == nil { finishSwitch() }
+            return
         }
-        var parksLeft = parks.count
-        var sent = Set<WindowID>()
-        let sendParks: @MainActor (_ all: Bool) -> Void = { [weak self] all in
-            guard let self else { return }
-            let ready = parks.filter { !sent.contains($0.id) && (all || waitingOn[$0.id]?.isEmpty != false) }
-            guard !ready.isEmpty else { return }
-            sent.formUnion(ready.map(\.id))
-            trace("pass \(pass) \(label): hiding \(ready.count) after \((ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds])))")
-            let current = Dictionary(grouping: ready.filter { self.passOf[$0.id] == pass }) { self.world.windows[$0.id]?.pid ?? 0 }
-            let count = ready.count
-            self.apply(current) { [weak self] in
-                parksLeft -= count
-                guard parksLeft == 0 else { return }
-                self?.performance.record(label: label, windows: total, apps: appCount, duration: ContinuousClock.now - start)
-                self?.scheduleParkingCheck()
-                applied?()
+        let incoming = shows.values.flatMap { $0.map(\.id) }
+        let total = incoming.count + pendingParks.count
+        let apps = Set(shows.keys).union(pendingParks.keys.compactMap { world.windows[$0]?.pid }).count
+        let finished: @MainActor () -> Void = { [weak self] in
+            self?.performance.record(label: label, windows: total, apps: apps, duration: ContinuousClock.now - start)
+        }
+        let hiding = !pendingParks.isEmpty
+        apply(shows) { [weak self] in
+            if label != "live" { self?.confirmSilentFrames(incoming, pass: pass) }
+            if !hiding { finished() }
+        }
+        handoff?.cancel()
+        handoff = nil
+        if hiding {
+            let targets = lastApplied.filter { id, _ in
+                guard case .frame = placements[id] else { return false }
+                return adjusting != id && dragging?.id != id
             }
-        }
-        let shown = shows.values.flatMap { $0.map(\.id) }
-        sendParks(false)
-        apply(shows, each: { pid in
-            for id in waitingOn.keys { waitingOn[id]?.remove(pid) }
-            sendParks(false)
-        }) { [weak self] in
-            sendParks(true)
-            self?.confirmSilentFrames(shown, pass: pass)
-            if parks.isEmpty {
-                self?.performance.record(label: label, windows: total, apps: appCount, duration: ContinuousClock.now - start)
-                applied?()
+            handoff = Task { [weak self] in
+                guard let self else { return }
+                while !Task.isCancelled, ContinuousClock.now - start < .milliseconds(350) {
+                    let ready = targets.allSatisfy { id, target in
+                        var actual = CGRect.zero
+                        return self.lastApplied[id] != target || (planets_window_bounds(id, &actual) && actual.isClose(to: target))
+                    }
+                    if ready { break }
+                    try? await Task.sleep(for: .milliseconds(4))
+                }
+                guard !Task.isCancelled else { return }
+                let parks = Dictionary(grouping: self.pendingParks.values) { self.world.windows[$0.id]?.pid ?? 0 }
+                self.pendingParks.removeAll()
+                self.handoff = nil
+                self.apply(parks) {
+                    self.finishSwitch()
+                    self.scheduleParkingCheck()
+                    finished()
+                }
             }
-        }
-        if !shows.isEmpty, !parks.isEmpty {
-            onTime(after: .milliseconds(50)) { sendParks(true) }
+        } else {
+            finishSwitch()
         }
         notify(.frames)
     }
 
-    private func apply(_ batches: [pid_t: [FrameOp]], each: @escaping @MainActor (pid_t) -> Void = { _ in }, done: @escaping @MainActor () -> Void) {
+    private func apply(_ batches: [pid_t: [FrameOp]], done: @escaping @MainActor () -> Void) {
         guard !batches.isEmpty else { return done() }
-        let pending = PendingBatch(count: batches.count)
+        let group = DispatchGroup()
         for (pid, ops) in batches {
-            guard let observer = observers[pid] else {
-                each(pid)
-                if pending.finish() { done() }
-                continue
-            }
-            let ids = ops.map(\.id)
+            guard let observer = observers[pid] else { continue }
+            group.enter()
             observer.apply(ops) { [weak self] _ in
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        let finished = ContinuousClock.now
-                        for id in ids where self?.appliedAt[id] != nil { self?.appliedAt[id] = finished }
-                        each(pid)
-                        if pending.finish() { done() }
-                    }
+                    let finished = ContinuousClock.now
+                    for op in ops where self?.appliedAt[op.id] != nil { self?.appliedAt[op.id] = finished }
+                    group.leave()
                 }
             }
         }
-    }
-
-    // SAFETY: finish() is only called on MainActor.
-    private final class PendingBatch: @unchecked Sendable {
-        private var remaining: Int
-        init(count: Int) { remaining = count }
-        @discardableResult
-        func finish() -> Bool {
-            remaining -= 1
-            return remaining == 0
-        }
+        group.notify(queue: .main) { MainActor.assumeIsolated(done) }
     }
 
     func focus(_ id: WindowID, raise: Bool = true) {
         guard let window = world.windows[id], let observer = observers[window.pid] else { return }
         focusIntent = (id, .now + .milliseconds(600))
-        let keySet = planets_focus_window(window.pid, id)
-        observer.finishFocus(id, raise: raise, keyAlreadySet: keySet)
+        observer.focus(id, raise: raise)
     }
 
     func noteCycled(to id: WindowID) {
-        guard world.windows[id] != nil else { return }
-        focusIntent = (id, .now + .milliseconds(600))
+        guard let window = world.windows[id], world.isVisible(window.workspace) else { return }
         world.noteFocus(id)
-        if let window = world.windows[id] { observers[window.pid]?.finishFocus(id, raise: true, keyAlreadySet: true) }
+        focus(id)
         reconcile(label: "focus")
         notify(.focus)
     }
@@ -1687,10 +1537,7 @@ final class WindowManager {
             if case .window(let id) = moved, world.workspace(of: id) != before { focus(id) }
             change = .all
         case .workspace(let target):
-            let leavingFullScreen = Spaces.fullScreenInFront
-            if world.switchWorkspace(target) {
-                switchArrived(leavingFullScreen: leavingFullScreen)
-            }
+            if world.switchWorkspace(target) { switchArrived() }
             change = .all
         case .moveToWorkspace(let target, let follow):
             if let front = frontFullScreenWindow(), let name = world.resolve(target) {
@@ -1795,13 +1642,16 @@ final class WindowManager {
     func activate(_ id: WindowID) {
         if let entry = fullScreenWindows[id] {
             showingFullScreen[entry.workspace] = id
-            if world.switchWorkspace(.named(entry.workspace)) { reconcile(label: "activate") }
+            world.switchWorkspace(.named(entry.workspace))
             bringFullScreenForward(id)
             notify(.all)
             return
         }
-        guard world.windows[id] != nil else { return }
+        guard let window = world.windows[id] else { return }
         _ = world.noteFocus(id)
+        if window.isFloating, let area = world.usableArea(for: window.workspace),
+           !WindowFinder.reachable(window.frame, on: [area]) { world.centerFloating(id) }
+        lastApplied[id] = nil
         reconcile(label: "activate")
         focus(id)
         notify(.all)
@@ -1833,7 +1683,7 @@ final class WindowManager {
         guard !floating.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, self.world.focusedWindow == focused else { return }
                 for window in floating { self.observers[window.pid]?.raise(window.id) }
             }
         }
@@ -1847,6 +1697,7 @@ final class WindowManager {
     private func noteFullScreen(_ id: WindowID) {
         trace("full screen: \(id)")
         guard let window = world.windows[id] else { return }
+        remember(id)
         fullScreenWindows[id] = FullScreenWindow(pid: window.pid, workspace: window.workspace, appName: window.appName, title: window.title)
         showingFullScreen[window.workspace] = id
         watchFullScreenWindows()
@@ -1891,11 +1742,28 @@ final class WindowManager {
         return fullScreenWindows.keys.first { Spaces.space(of: $0) == display.current }
     }
 
-    private func noteFullScreenWindowsOnOtherSpaces(of pid: pid_t, appName: String) {
-        guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
+    private struct WindowScan {
+        let onScreen: Set<WindowID>
+        let byPID: [pid_t: [[String: Any]]]?
+    }
+
+    private var pendingScan: WindowScan?
+
+    private func windowScan() -> WindowScan {
+        if let pendingScan { return pendingScan }
+        let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        let scan = WindowScan(onScreen: Self.onScreenWindowIDs(), byPID: list.map {
+            Dictionary(grouping: $0) { $0[kCGWindowOwnerPID as String] as? pid_t ?? 0 }
+        })
+        pendingScan = scan
+        DispatchQueue.main.async { [weak self] in self?.pendingScan = nil }
+        return scan
+    }
+
+    private func noteFullScreenWindowsOnOtherSpaces(of pid: pid_t, appName: String, list: [[String: Any]]) {
         var present = Set<WindowID>()
         let displays = world.monitors.map(\.frame)
-        for info in list where (info[kCGWindowOwnerPID as String] as? Int) == Int(pid) {
+        for info in list {
             guard let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { continue }
             present.insert(id)
             guard let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
@@ -1913,40 +1781,32 @@ final class WindowManager {
         }
     }
 
-    private func switchArrived(leavingFullScreen: Bool) {
-        let name = world.focusedWorkspaceName
-        trace("switch to \(name ?? "-") leaving full screen \(leavingFullScreen), showing \(name.flatMap { showingFullScreen[$0] }.map(String.init) ?? "-"), full screen \(fullScreenWindows.keys.sorted())")
-        if let name, let arriving = showingFullScreen[name], fullScreenWindows[arriving] != nil {
-            var brought = false
-            let switchedAt = ContinuousClock.now
-            let bring: @MainActor () -> Void = { [weak self] in
-                guard !brought, let self, self.world.focusedWorkspaceName == name else { return }
-                brought = true
-                trace("bring after \((ContinuousClock.now - switchedAt).formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1))))")
-                self.bringFullScreenForward(arriving)
-            }
-            if leavingFullScreen {
-                reconcile(label: "workspace")
-                bring()
-            } else {
-                raiseArriving()
-                reconcile(label: "workspace", applied: bring)
-                onTime(after: .milliseconds(40), bring)
-            }
+    private func switchArrived() {
+        Spaces.cancel()
+        focusOnArrival = nil
+        guard let name = world.focusedWorkspaceName else { return }
+        if let arriving = showingFullScreen[name], fullScreenWindows[arriving] != nil {
+            bringFullScreenForward(arriving)
             return
         }
-        raiseArriving()
-        if leavingFullScreen {
-            let name = world.focusedWorkspaceName
-            leaveFullScreenSpace { [weak self] in
-                guard let self, self.world.focusedWorkspaceName == name else { return }
-                self.focusAfterSwitch()
-            }
-            reconcile(label: "workspace")
-            return
-        }
-        focusAfterSwitch()
+        let display = Spaces.display()
+        let leavingFullScreen = display?.currentIsFullScreen == true && world.focusedWindow.flatMap(Spaces.space(of:)) != display?.current
+        if !leavingFullScreen { focusOnArrival = name }
         reconcile(label: "workspace")
+        if leavingFullScreen {
+            leaveFullScreenSpace { [weak self] in
+                self?.focusOnArrival = name
+                self?.finishSwitch()
+            }
+        }
+    }
+
+    private func finishSwitch() {
+        guard let name = focusOnArrival, handoff == nil else { return }
+        focusOnArrival = nil
+        guard name == world.focusedWorkspaceName else { return }
+        raiseArriving()
+        focusAfterSwitch()
     }
 
     private func leaveFullScreenForTiles() {
@@ -1978,56 +1838,40 @@ final class WindowManager {
     private func bringFullScreenForward(_ id: WindowID) {
         guard let entry = fullScreenWindows[id] else { return }
         lastUsed[entry.pid] = id
-        let space = Spaces.space(of: id)
         focusIntent = (nil, .now + .seconds(5))
-        ownSpaceChangeUntil = .now + .seconds(5)
-        let steps = space.flatMap { space in
-            Spaces.show(space) { [weak self] in
-                guard let self else { return }
-                self.ownSpaceChangeUntil = .now + .milliseconds(800)
-                self.focusIntent = (nil, .now + .milliseconds(600))
-                self.observers[entry.pid]?.finishFocus(id, raise: false, keyAlreadySet: false)
+        let started = ContinuousClock.now
+        Spaces.show(Spaces.space(of: id), window: id, observer: observers[entry.pid]) { [weak self] arrived in
+            guard let self, self.showingFullScreen[entry.workspace] == id,
+                  self.world.focusedWorkspaceName == entry.workspace else { return }
+            self.performance.record(label: "space in", windows: 1, apps: 1, duration: ContinuousClock.now - started)
+            self.ownSpaceChangeUntil = .now + .milliseconds(800)
+            self.focusIntent = (nil, .now + .milliseconds(600))
+            if !arrived {
+                Self.makeFrontmost(entry.pid)
+                self.observers[entry.pid]?.focus(id, raise: true)
             }
+            self.reconcile(label: "full screen")
+            self.notify(.focus)
         }
-        trace("bring \(id) forward: space \(space.map(String.init) ?? "-"), \(steps.map { "\($0) step(s)" } ?? "on another display")")
-        if steps != nil { return }
-        ownSpaceChangeUntil = .now + .milliseconds(1500)
-        focusIntent = (nil, .now + .milliseconds(1500))
-        Self.makeFrontmost(entry.pid)
-        _ = planets_front_window(entry.pid, id)
-        observers[entry.pid]?.finishFocus(id, raise: false, keyAlreadySet: false)
     }
 
     private func leaveFullScreenSpace(arrived: @escaping @MainActor () -> Void = {}) {
         let workspace = world.focusedWorkspace
         focusIntent = (workspace?.focused, .now + .seconds(5))
-        ownSpaceChangeUntil = .now + .seconds(5)
-        let anchor = workspace?.focused ?? workspace?.tiled.first ?? workspace?.floating.first ?? world.windows.keys.first
+        let anchor = workspace?.focused ?? workspace?.tiled.first ?? workspace?.floating.first
         let desktop = anchor.flatMap(Spaces.space(of:)) ?? Spaces.display().flatMap { display in
             display.ids.indices.first { !display.fullScreen[$0] }.map { display.ids[$0] }
         }
-        let steps = desktop.flatMap { desktop in
-            Spaces.show(desktop) { [weak self] in
-                guard let self else { return }
-                self.ownSpaceChangeUntil = .now + .milliseconds(800)
-                self.focusIntent = (workspace?.focused, .now + .milliseconds(600))
-                arrived()
-            }
-        }
-        trace("to the desktop: \(steps.map { "\($0) step(s)" } ?? "on another display")")
-        if steps != nil { return }
-        let fullScreenApps = Set(fullScreenWindows.values.map(\.pid))
-        let preferred = (workspace?.focused ?? workspace?.tiled.first ?? workspace?.floating.first).flatMap { world.windows[$0]?.pid }
-        guard let pid = preferred.flatMap({ fullScreenApps.contains($0) ? nil : $0 }) ?? world.windows.values.first(where: { !fullScreenApps.contains($0.pid) })?.pid else {
-            ownSpaceChangeUntil = nil
-            focusIntent = nil
+        let observer = anchor.flatMap { world.windows[$0] }.flatMap { observers[$0.pid] }
+        let started = ContinuousClock.now
+        Spaces.show(desktop, window: anchor, observer: observer) { [weak self] reached in
+            guard let self, self.world.focusedWorkspaceName == workspace?.name else { return }
+            self.performance.record(label: "space out", windows: 1, apps: 1, duration: ContinuousClock.now - started)
+            self.ownSpaceChangeUntil = .now + .milliseconds(800)
+            self.focusIntent = (workspace?.focused, .now + .milliseconds(600))
+            if !reached, let anchor, let pid = self.world.windows[anchor]?.pid { Self.makeFrontmost(pid) }
             arrived()
-            return
         }
-        ownSpaceChangeUntil = .now + .milliseconds(1500)
-        focusIntent = (workspace?.focused, .now + .milliseconds(1500))
-        Self.makeFrontmost(pid)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { arrived() }
     }
 
     func cycleAcrossSpaces(to id: WindowID) {
@@ -2068,9 +1912,9 @@ final class WindowManager {
 
     private func raiseArriving() {
         guard let workspace = world.focusedWorkspace, workspace.zoomed == nil else { return }
-        let focusedPID = (workspace.focused ?? workspace.tiled.first).flatMap { world.windows[$0]?.pid }
-        for id in workspace.tiled where id != workspace.focused {
-            guard let window = world.windows[id], window.pid != focusedPID else { continue }
+        let focused = workspace.focused ?? workspace.tiled.first
+        for id in workspace.tiled where id != focused {
+            guard let window = world.windows[id] else { continue }
             observers[window.pid]?.raise(id)
         }
     }
@@ -2216,7 +2060,11 @@ final class WindowManager {
 
     static func onScreenWindowIDs() -> Set<WindowID> {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
-        return Set(list.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
+        let menuBar = Int(CGWindowLevelForKey(.mainMenuWindow))
+        return Set(list.compactMap { info -> WindowID? in
+            guard (info[kCGWindowLayer as String] as? Int ?? 0) < menuBar else { return nil }
+            return (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+        })
     }
 
     func appName(for pid: pid_t) -> String? { observers[pid]?.appName }

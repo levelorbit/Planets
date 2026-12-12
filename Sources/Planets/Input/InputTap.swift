@@ -4,7 +4,7 @@ import os
 import PlanetsCore
 import PlanetsPrivate
 
-// SAFETY: Snapshot and lastCycle are guarded by state lock; drag is confined to the tap thread.
+// SAFETY: Snapshot and lastCycle are guarded by state lock; drag and consumedKeys are confined to the tap thread.
 final class InputTap: @unchecked Sendable {
     enum Event: Sendable {
         case command(Command)
@@ -39,6 +39,7 @@ final class InputTap: @unchecked Sendable {
     private let thread = RunLoopThread(name: "planets.input")
     private var tap: CFMachPort?
     private let deliver: @Sendable (Event) -> Void
+    private var consumedKeys = Set<CGKeyCode>()
     private var drag: (id: WindowID, start: CGPoint)?
     // SAFETY: Accessed only under state.withLock.
     private nonisolated(unsafe) var lastCycle: ContinuousClock.Instant?
@@ -121,7 +122,7 @@ final class InputTap: @unchecked Sendable {
     }
 
     func start() -> Bool {
-        let types: [CGEventType] = [.keyDown, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        let types: [CGEventType] = [.keyDown, .keyUp, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
@@ -140,11 +141,16 @@ final class InputTap: @unchecked Sendable {
     fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            consumedKeys.removeAll()
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
-        case .keyDown:
+        case .keyDown, .keyUp:
             if event.getIntegerValueField(.eventSourceUserData) == Spaces.syntheticMarker { return Unmanaged.passUnretained(event) }
             let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+            if type == .keyUp {
+                return consumedKeys.remove(code) == nil ? Unmanaged.passUnretained(event) : nil
+            }
+            if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { consumedKeys.remove(code) }
             let flags = event.flags.intersection(Self.relevantFlags)
             if code == state.withLock({ $0.graveCode }), flags == .maskCommand || flags == [.maskCommand, .maskShift] {
                 let backward = flags.contains(.maskShift)
@@ -158,18 +164,17 @@ final class InputTap: @unchecked Sendable {
                     return (cycle.pid, to, index, cycle.fullScreen.contains(from) || cycle.fullScreen.contains(to))
                 }
                 if let step {
+                    consumedKeys.insert(code)
                     guard let target = step.target else { return nil }
-                    if step.crossing || planets_focus_window(step.pid, target) {
-                        advanceCycle(pid: step.pid, to: step.index, at: target)
-                        deliver(step.crossing ? .cycleAcrossSpaces(target) : .cycledTo(target))
-                        return nil
-                    }
-                    return Unmanaged.passUnretained(event)
+                    advanceCycle(pid: step.pid, to: step.index, at: target)
+                    deliver(step.crossing ? .cycleAcrossSpaces(target) : .cycledTo(target))
+                    return nil
                 }
             }
             let key = Self.key(code: code, flags: event.flags)
             let command: Command? = state.withLock { $0.enabled ? $0.bindings[key] : nil }
-            guard let command else { return Unmanaged.passUnretained(event) }
+            guard let command else { return consumedKeys.contains(code) ? nil : Unmanaged.passUnretained(event) }
+            consumedKeys.insert(code)
             deliver(.command(command))
             return nil
         case .leftMouseDown:
@@ -197,7 +202,7 @@ final class InputTap: @unchecked Sendable {
             return nil
         case .leftMouseUp:
             guard let drag else {
-                if state.withLock({ $0.followPointer }) { deliver(.pointerUp(event.location)) }
+                deliver(.pointerUp(event.location))
                 return Unmanaged.passUnretained(event)
             }
             self.drag = nil

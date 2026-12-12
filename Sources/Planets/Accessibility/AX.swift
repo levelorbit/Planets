@@ -120,8 +120,10 @@ enum WindowClassifier {
         switch subrole {
         case kAXStandardWindowSubrole:
             break
-        case kAXDialogSubrole, kAXSystemDialogSubrole, kAXFloatingWindowSubrole:
+        case kAXDialogSubrole, kAXSystemDialogSubrole:
             return .float
+        case kAXFloatingWindowSubrole:
+            return window.isSettable(kAXPositionAttribute) ? .float : .ignore
         default:
             return .ignore
         }

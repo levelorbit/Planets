@@ -189,22 +189,19 @@ final class AppController {
         let hit = hitTestOrder().first { $0.1.contains(point) }?.0
         guard hit != lastMouseHit else { return }
         lastMouseHit = hit
-        guard let hit, hit != wm.world.focusedWindow, !Self.menuIsOpen(), Self.topWindow(at: point) == hit else { return }
+        guard let hit, hit != wm.world.focusedWindow, Self.topWindow(at: point) == hit else { return }
         wm.focusFromMouse(hit)
-    }
-
-    private static func menuIsOpen() -> Bool {
-        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
-        let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
-        return windows.contains { ($0[kCGWindowLayer as String] as? Int) == menuLevel }
     }
 
     private static func topWindow(at point: CGPoint) -> WindowID? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        let ownPID = Int(ProcessInfo.processInfo.processIdentifier)
-        for info in list where (info[kCGWindowLayer as String] as? Int) == 0 && (info[kCGWindowOwnerPID as String] as? Int) != ownPID {
+        let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        for info in list {
+            guard let level = info[kCGWindowLayer as String] as? Int, level >= 0,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
+            if level == menuLevel { return nil }
             guard let bounds = info[kCGWindowBounds as String] as? NSDictionary, let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point) else { continue }
-            return (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+            return level == 0 ? (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value : nil
         }
         return nil
     }
@@ -328,14 +325,14 @@ final class AppController {
         }
         for check in SetupCheck.run() where check.status == .recommended {
             let item = MenuTarget.item(check.title) { if let url = check.settingsURL { NSWorkspace.shared.open(url) } }
-            item.toolTip = check.detail
+            item.setAccessibilityHelp(check.detail)
             item.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)
             menu.addItem(item)
         }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         if coreStarted, wm.isEnabled {
             for item in workspaceItems() { menu.addItem(item) }
-            menu.addItem(.separator())
+            menu.addItem(WindowFinder.item(for: wm))
             if wm.world.workspaces[World.scratchpad]?.isEmpty == false {
                 let pad = MenuTarget.item(wm.world.scratchpadMonitor == nil ? "Show Scratchpad" : "Hide Scratchpad") { [weak self] in self?.perform(.scratchpad(.toggle)) }
                 showShortcut(for: .scratchpad(.toggle), on: pad)
@@ -483,4 +480,23 @@ extension NSEvent.ModifierFlags {
 
 extension Bundle {
     var shortVersion: String { infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev" }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private(set) var controller: AppController!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        controller = AppController()
+        controller.start()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        controller?.shutdown()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        controller?.perform(.menuBar(.on))
+        return false
+    }
 }

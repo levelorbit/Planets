@@ -12,6 +12,9 @@ final class RunLoopThread: @unchecked Sendable {
 
     init(name: String, qos: QualityOfService = .userInteractive) {
         self.name = name
+        #if PLANETS_LAB
+        state.runLoop = CFRunLoopGetMain()
+        #else
         let ready = DispatchSemaphore(value: 0)
         let state = self.state
         let thread = Thread {
@@ -29,16 +32,18 @@ final class RunLoopThread: @unchecked Sendable {
         thread.stackSize = 256 * 1024
         thread.start()
         ready.wait()
+        #endif
     }
 
     var runLoop: CFRunLoop { state.runLoop! }
 
     func perform(_ block: @escaping @Sendable () -> Void) {
-        CFRunLoopPerformBlock(state.runLoop, CFRunLoopMode.defaultMode.rawValue, block)
+        CFRunLoopPerformBlock(state.runLoop, CFRunLoopMode.commonModes.rawValue, block)
         CFRunLoopWakeUp(state.runLoop)
     }
 
     func stop() {
+        guard runLoop !== CFRunLoopGetMain() else { return }
         let state = self.state
         perform {
             state.stopped = true

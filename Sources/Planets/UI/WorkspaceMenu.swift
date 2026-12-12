@@ -29,8 +29,7 @@ enum WorkspaceMenu {
             item.image = badge(row.name, current: row.isCurrent, in: column)
             item.attributedTitle = title(text, icon: nil)
             item.setAccessibilityLabel("Workspace \(row.name), \(text)\(row.isCurrent ? ", current" : "")")
-            let all = row.apps.map(\.name).joined(separator: ", ")
-            if !row.apps.isEmpty, text != all { item.toolTip = all }
+            if !row.apps.isEmpty { item.setAccessibilityHelp(row.apps.map(\.name).joined(separator: ", ")) }
             items.append(item)
             let shown = row.away.count > 4 ? 3 : row.away.count
             for away in row.away.prefix(shown) { items.append(awayItem(away, on: row.name, column: column, restore: restore)) }
@@ -55,7 +54,6 @@ enum WorkspaceMenu {
         item.setAccessibilityLabel("\(away.title), \(away.isMinimized ? "minimised" : "hidden") on workspace \(workspace)")
         item.setAccessibilityHelp("Brings it back")
         item.badge = NSMenuItemBadge(string: away.isMinimized ? "Minimised" : "Hidden")
-        if text != away.title { item.toolTip = away.title }
         return item
     }
 

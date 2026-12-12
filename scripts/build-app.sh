@@ -18,7 +18,7 @@ xcrun actool Support/AppIcon.icon --compile "$APP/Contents/Resources" --platform
   --minimum-deployment-target 26.0 --app-icon AppIcon \
   --output-partial-info-plist build/icon-partial.plist >/dev/null
 
-cp LICENSE THIRD_PARTY_LICENSES.md "$APP/Contents/Resources/"
+cp LICENSE "$APP/Contents/Resources/"
 
 keychain=()
 codesign_keychain=()

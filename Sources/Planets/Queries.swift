@@ -93,7 +93,7 @@ enum Queries {
                 let count = log.entries.filter { $0.label == label }.count
                 return [label, "\(count)", String(format: "%.2f", log.percentile(0.5, label: label) ?? 0), String(format: "%.2f", log.percentile(0.95, label: label) ?? 0)]
             }
-            return table(["PASS", "COUNT", "P50 MS", "P95 MS"], rows) + "\nTimed from the decision until the slowest app finished moving its windows." + footer
+            return table(["PASS", "COUNT", "P50 MS", "P95 MS"], rows) + "\nSpace timings include navigation. Layout timings end when apps finish moving windows." + footer
         }
     }
 

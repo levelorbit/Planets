@@ -399,6 +399,66 @@ private func placed(_ w: World) -> [WindowID: Placement] {
         #expect(w.windows[1]?.isFloating == true)
     }
 
+    @Test func pointerMovesOnlyTheGrabbedEdgesAndPreservesGrabOffset() throws {
+        var w = world()
+        for id: WindowID in [1, 2] { w.addWindow(candidate(id)) }
+        let frame = CGRect(x: 500, y: 30, width: 500, height: 570)
+        let drag = try #require(w.beginResize(2, from: frame))
+        let edge = CGPoint(x: 497, y: 200)
+        #expect(drag.frame(from: edge, to: CGPoint(x: 397, y: 350)) == CGRect(x: 400, y: 30, width: 600, height: 570))
+        #expect(drag.frame(from: edge, to: edge) == frame)
+        #expect(drag.frame(from: CGPoint(x: 998, y: 599), to: CGPoint(x: 948, y: 559)) == CGRect(x: 500, y: 30, width: 450, height: 530))
+        #expect(drag.frame(from: frame.center, to: edge) == nil)
+        #expect(drag.frame(from: edge, to: CGPoint(x: 1010, y: 200)) == nil)
+    }
+
+    @Test func draggingPastALimitAndBackDoesNotMoveTheSplit() throws {
+        var w = world()
+        for id: WindowID in [1, 2, 3] { w.addWindow(candidate(id)); w.noteFocus(id) }
+        let before = placed(w)
+        let tree = w.focusedWorkspace?.tree
+        guard case .frame(let frame) = before[1] else { Issue.record("Missing left tile"); return }
+        let drag = try #require(w.beginResize(1, from: frame))
+        var target = frame
+        target.size.width = 40
+        w.resize(drag, to: target)
+        target.size.width = 350
+        w.resize(drag, to: target)
+        #expect(placed(w)[1] == .frame(target))
+        #expect(placed(w)[2] == .frame(CGRect(x: 350, y: 30, width: 650, height: 285)))
+        w.resize(drag, to: frame)
+        #expect(placed(w) == before)
+        #expect(w.focusedWorkspace?.tree == tree)
+    }
+
+    @Test func cornerDragResizesTwoSharedEdgesFromTheOriginalFrame() throws {
+        var w = world()
+        for id: WindowID in [1, 2, 3] { w.addWindow(candidate(id)); w.noteFocus(id) }
+        guard case .frame(let frame) = placed(w)[3] else { Issue.record("Missing corner tile"); return }
+        let drag = try #require(w.beginResize(3, from: frame))
+        let target = CGRect(x: 420, y: 255, width: 580, height: 345)
+        for _ in 0..<10 { w.resize(drag, to: target) }
+        #expect(placed(w)[3] == .frame(target))
+        #expect(placed(w)[1] == .frame(CGRect(x: 0, y: 30, width: 420, height: 570)))
+        #expect(placed(w)[2] == .frame(CGRect(x: 420, y: 30, width: 580, height: 225)))
+        w.removeWindow(2)
+        let afterClose = placed(w)
+        w.resize(drag, to: frame)
+        #expect(placed(w) == afterClose)
+    }
+
+    @Test func draggingBeginsAtTheVisibleMinimumNotTheUnconstrainedRatio() throws {
+        var w = world()
+        for id: WindowID in [1, 2] { w.addWindow(candidate(id)) }
+        w.noteMinimumSize(1, CGSize(width: 630, height: 0))
+        guard case .frame(let frame) = placed(w)[1] else { Issue.record("Missing constrained tile"); return }
+        let drag = try #require(w.beginResize(1, from: frame))
+        var target = frame
+        target.size.width += 12
+        w.resize(drag, to: target)
+        #expect(placed(w)[1] == .frame(target))
+    }
+
     @Test func aWindowPutBackTakesTheSameSideAndSize() {
         var w = world()
         for id: WindowID in [1, 2] { w.addWindow(candidate(id)); w.noteFocus(id) }

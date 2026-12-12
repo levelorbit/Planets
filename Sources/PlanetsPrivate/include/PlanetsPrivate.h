@@ -6,10 +6,6 @@
 
 AXError _AXUIElementGetWindow(AXUIElementRef element, CGWindowID *outWindowID);
 
-bool planets_focus_window(pid_t pid, CGWindowID windowID);
-
-bool planets_front_window(pid_t pid, CGWindowID windowID);
-
 bool planets_activate_process(pid_t pid);
 
 bool planets_window_bounds(CGWindowID windowID, CGRect *outBounds);
@@ -22,6 +18,6 @@ int planets_display_spaces(uint64_t space, uint64_t *ids, bool *fullScreen, int 
 
 uint64_t planets_active_space(void);
 
-bool planets_swipe_spaces(bool rightward, int steps);
+CGEventRef planets_create_dock_event(CGGesturePhase phase, bool rightward) CF_RETURNS_RETAINED;
 
 #endif

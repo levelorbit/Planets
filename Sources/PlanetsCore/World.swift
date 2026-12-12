@@ -575,6 +575,52 @@ public struct World: Sendable {
         workspaces[name]!.balance()
     }
 
+    public struct Resize {
+        public let id: WindowID
+        public let start: CGRect
+        fileprivate let workspace: String
+        fileprivate let tree: DwindleNode
+        fileprivate let original: DwindleNode
+        fileprivate let area: CGRect
+
+        public func frame(from press: CGPoint, to pointer: CGPoint) -> CGRect? {
+            var rect = start
+            let dx = (pointer.x - press.x).rounded()
+            let dy = (pointer.y - press.y).rounded()
+            let left = abs(press.x - start.minX) <= 8, right = abs(press.x - start.maxX) <= 8
+            let top = abs(press.y - start.minY) <= 8, bottom = abs(press.y - start.maxY) <= 8
+            guard left || right || top || bottom else { return nil }
+            if left { rect.origin.x += dx; rect.size.width -= dx }
+            if right { rect.size.width += dx }
+            if top { rect.origin.y += dy; rect.size.height -= dy }
+            if bottom { rect.size.height += dy }
+            guard rect.size.width > 0, rect.size.height > 0 else { return nil }
+            return rect
+        }
+    }
+
+    public func beginResize(_ id: WindowID, from frame: CGRect) -> Resize? {
+        guard let name = windows[id]?.workspace, let workspace = workspaces[name],
+              workspace.zoomed == nil, let tree = workspace.tree, tree.contains(id),
+              let area = usableArea(for: name) else { return nil }
+        return Resize(id: id, start: frame, workspace: name,
+                      tree: tree.fixedDivisions(in: area, gap: settings.innerGap, minimums: minSizes), original: tree, area: area)
+    }
+
+    public mutating func resize(_ drag: Resize, to frame: CGRect) {
+        guard workspaces[drag.workspace]?.tiled == drag.tree.leaves, usableArea(for: drag.workspace) == drag.area else { return }
+        var tree = drag.tree
+        func move(_ axis: Axis, _ low: CGFloat, _ high: CGFloat) {
+            let forward = abs(high) >= abs(low)
+            let edge: Direction = axis == .horizontal ? (forward ? .right : .left) : (forward ? .down : .up)
+            guard abs(low + high) >= 0.5 else { return }
+            tree = tree.resizing(drag.id, along: axis, by: forward ? high : low, edge: edge, in: drag.area, gap: settings.innerGap)
+        }
+        move(.horizontal, drag.start.minX - frame.minX, frame.maxX - drag.start.maxX)
+        move(.vertical, drag.start.minY - frame.minY, frame.maxY - drag.start.maxY)
+        workspaces[drag.workspace]?.tree = tree == drag.tree ? drag.original : tree
+    }
+
     public mutating func resize(_ id: WindowID, _ axis: Command.ResizeAxis, by delta: CGFloat, edge: Direction? = nil) {
         guard let window = windows[id], var workspace = workspaces[window.workspace] else { return }
         if window.isFloating {

@@ -1,23 +1,13 @@
 import AppKit
 import PlanetsCore
 
-@MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    private(set) var controller: AppController!
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        controller = AppController()
-        controller.start()
-    }
-
-    func applicationWillTerminate(_ notification: Notification) {
-        controller?.shutdown()
-    }
-
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        controller?.perform(.menuBar(.on))
-        return false
-    }
+if CommandLine.arguments.contains("--check-spaces") {
+    let app = NSApplication.shared
+    let check = SpaceCheck()
+    app.setActivationPolicy(.accessory)
+    app.delegate = check
+    withExtendedLifetime(check) { app.run() }
+    exit(1)
 }
 
 guard Lifecycle.claimSingleInstance() else {

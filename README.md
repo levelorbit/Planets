@@ -33,6 +33,8 @@ Run `./scripts/make-signing-cert.sh` once to create a local certificate so Acces
 - `⌥⇧H J K L`: swap windows
 - `⌥B`: open menu (lists all shortcuts)
 
+Choose **Find Window** in the menu to jump to a window by title. It includes hidden and minimised windows. **Other Windows** lists accessible windows outside the layout, including settings panels from menu bar apps. Selecting an off-screen panel brings it back onto a display.
+
 Config: `~/.config/planets/planets.toml` (reloads on save). Run `planet config check` to validate and `planet help` for CLI commands.
 
 ## Recovery
@@ -45,4 +47,4 @@ Hidden workspace windows park off-screen and restore on quit.
 
 ## License
 
-[MIT](LICENSE). See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+[MIT](LICENSE).

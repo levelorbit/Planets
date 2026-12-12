@@ -1,10 +1,9 @@
 #include "PlanetsPrivate.h"
 #include <dlfcn.h>
 #include <dispatch/dispatch.h>
-#include <string.h>
+#include <mach/mach_time.h>
 
 typedef CGError (*SetFrontProcessFn)(ProcessSerialNumber *, uint32_t, uint32_t);
-typedef CGError (*PostEventRecordFn)(ProcessSerialNumber *, uint8_t *);
 typedef int (*MainConnectionFn)(void);
 typedef CGError (*GetWindowBoundsFn)(int, uint32_t, CGRect *);
 typedef CGError (*GetFrontProcessFn)(ProcessSerialNumber *);
@@ -13,7 +12,6 @@ typedef CFArrayRef (*CopyDisplaySpacesFn)(int);
 typedef uint64_t (*GetActiveSpaceFn)(int);
 
 static SetFrontProcessFn setFrontProcess;
-static PostEventRecordFn postEventRecord;
 static MainConnectionFn mainConnection;
 static GetWindowBoundsFn getWindowBounds;
 static GetFrontProcessFn getFrontProcess;
@@ -28,7 +26,6 @@ static void load(void) {
         void *skylight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
         if (!skylight) return;
         setFrontProcess = (SetFrontProcessFn)dlsym(skylight, "_SLPSSetFrontProcessWithOptions");
-        postEventRecord = (PostEventRecordFn)dlsym(skylight, "SLPSPostEventRecordTo");
         mainConnection = (MainConnectionFn)dlsym(skylight, "SLSMainConnectionID");
         getWindowBounds = (GetWindowBoundsFn)dlsym(skylight, "SLSGetWindowBounds");
         getFrontProcess = (GetFrontProcessFn)dlsym(skylight, "_SLPSGetFrontProcess");
@@ -44,33 +41,6 @@ static bool psn_for_pid(pid_t pid, ProcessSerialNumber *psn) {
     return GetProcessForPID(pid, psn) == noErr;
 }
 #pragma clang diagnostic pop
-
-static bool front_window(ProcessSerialNumber *psn, CGWindowID windowID) {
-    return setFrontProcess && setFrontProcess(psn, windowID, 0x200) == kCGErrorSuccess;
-}
-
-bool planets_front_window(pid_t pid, CGWindowID windowID) {
-    load();
-    ProcessSerialNumber psn;
-    return psn_for_pid(pid, &psn) && front_window(&psn, windowID);
-}
-
-bool planets_focus_window(pid_t pid, CGWindowID windowID) {
-    load();
-    ProcessSerialNumber psn;
-    if (!postEventRecord || !psn_for_pid(pid, &psn) || !front_window(&psn, windowID)) return false;
-    uint8_t bytes[0xf8];
-    memset(bytes, 0, sizeof(bytes));
-    bytes[0x04] = 0xf8;
-    bytes[0x3a] = 0x10;
-    memcpy(bytes + 0x3c, &windowID, sizeof(uint32_t));
-    memset(bytes + 0x20, 0xff, 0x10);
-    bytes[0x08] = 0x01;
-    postEventRecord(&psn, bytes);
-    bytes[0x08] = 0x02;
-    postEventRecord(&psn, bytes);
-    return true;
-}
 
 bool planets_activate_process(pid_t pid) {
     load();
@@ -169,4 +139,84 @@ int planets_display_spaces(uint64_t space, uint64_t *ids, bool *fullScreen, int 
 uint64_t planets_active_space(void) {
     load();
     return getActiveSpace && mainConnection ? getActiveSpace(mainConnection()) : 0;
+}
+
+static CGEventRef attachSwipe(CGEventRef event, CFDataRef payload) {
+    CFDataRef data = CGEventCreateData(NULL, event);
+    if (!data) return NULL;
+    const UInt8 version[] = { 0, 0, 0, 2 };
+    CFIndex length = CFDataGetLength(payload);
+    // SAFETY: Only attach IOKit's own data when CoreGraphics uses the known version and the field length fits.
+    bool supported = length > 0 && length <= UINT16_MAX && CFDataGetLength(data) >= sizeof(version) &&
+                     memcmp(CFDataGetBytePtr(data), version, sizeof(version)) == 0;
+    CFMutableDataRef packet = supported ? CFDataCreateMutableCopy(NULL, 0, data) : NULL;
+    CFRelease(data);
+    if (!packet) return NULL;
+    const UInt8 hid[] = { length >> 8, length & 255, 0x10, 109 };
+    CFDataAppendBytes(packet, hid, sizeof(hid));
+    CFDataAppendBytes(packet, CFDataGetBytePtr(payload), length);
+    CGEventRef result = CGEventCreateFromData(NULL, packet);
+    CFRelease(packet);
+    return result;
+}
+
+CGEventRef planets_create_dock_event(CGGesturePhase phase, bool rightward) {
+    typedef CFTypeRef (*DockEvent)(CFAllocatorRef, uint64_t, uint32_t, uint32_t, double, double, double, uint32_t);
+    typedef CFTypeRef (*VelocityEvent)(CFAllocatorRef, uint64_t, double, double, double, uint32_t);
+    typedef void (*AppendEvent)(CFTypeRef, CFTypeRef, uint32_t);
+    typedef void (*SetPhase)(CFTypeRef, uint32_t);
+    typedef CFDataRef (*EventData)(CFAllocatorRef, CFTypeRef);
+    static DockEvent create;
+    static VelocityEvent velocity;
+    static AppendEvent append;
+    static SetPhase setPhase;
+    static EventData serialize;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void *kit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY);
+        if (!kit) return;
+        create = (DockEvent)dlsym(kit, "IOHIDEventCreateDockSwipeEvent");
+        velocity = (VelocityEvent)dlsym(kit, "IOHIDEventCreateVelocityEvent");
+        append = (AppendEvent)dlsym(kit, "IOHIDEventAppendEvent");
+        setPhase = (SetPhase)dlsym(kit, "IOHIDEventSetPhase");
+        serialize = (EventData)dlsym(kit, "IOHIDEventCreateData");
+    });
+    if (!create || !setPhase || !serialize || !velocity || !append) return NULL;
+
+    enum { dockControl = 30, dockSwipe = 23, horizontal = 1 };
+    uint64_t now = mach_absolute_time();
+    double direction = rightward ? -1 : 1;
+    double progress = direction / 65536;
+    double speed = phase == kCGGesturePhaseEnded ? direction * 8192 : 0;
+    CFTypeRef swipe = create(NULL, now, 0, horizontal, progress, 0.5, 0.5, 0);
+    if (!swipe) return NULL;
+    setPhase(swipe, phase);
+    if (speed != 0) {
+        CFTypeRef release = velocity(NULL, now, speed, 0, 0, 0);
+        if (!release) {
+            CFRelease(swipe);
+            return NULL;
+        }
+        append(swipe, release, 0);
+        CFRelease(release);
+    }
+    CFDataRef payload = serialize(NULL, swipe);
+    CFRelease(swipe);
+    if (!payload) return NULL;
+
+    CGEventRef result = NULL;
+    CGEventRef event = CGEventCreate(NULL);
+    if (event) {
+        CGEventSetType(event, dockControl);
+        CGEventSetIntegerValueField(event, 110, dockSwipe);
+        CGEventSetIntegerValueField(event, 123, horizontal);
+        CGEventSetDoubleValueField(event, 124, progress);
+        CGEventSetDoubleValueField(event, 129, speed);
+        CGEventSetIntegerValueField(event, 132, phase);
+        CGEventSetIntegerValueField(event, 134, phase);
+        result = attachSwipe(event, payload);
+        CFRelease(event);
+    }
+    CFRelease(payload);
+    return result;
 }
