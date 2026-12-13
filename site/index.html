@@ -12,7 +12,7 @@
 <meta property="og:image" content="https://levelorbit.github.io/Planets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Planets tiling three windows side by side on macOS.">
+<meta property="og:image:alt" content="Planets, a tiling window manager for Mac, with nine planet keys.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://levelorbit.github.io/Planets/">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -31,710 +31,963 @@
   "sameAs": "https://github.com/levelorbit/Planets"
 }
 </script>
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#04050b">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="favicon.png" type="image/png">
-<link rel="preload" as="image" href="planet-1024.webp" imagesrcset="planet-1024.webp 1024w, planet-2048.webp 2048w" imagesizes="min(1535px, 141vw)">
-<style>  :root {
-    --bg: #04050b;
-    --text: #f5f3ef;
-    --muted: #a3a6b8;
-    --faint: #8b8fa6;
-    --line: rgb(255 255 255 / 0.08);
-    --teal: #4fe0c8;
-    --violet: #b58ad8;
-    --blue: #8a8cff;
-    --gold: #ffcc33;
-    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+<style>
+  :root {
+    --paper: #fafaf9;
+    --ink: #191919;
+    --text: #4c4c4b;
+    --muted: #656563;
+    --soft: #eeedea;
+    --shadow: 37 23 5;
+    --size: min(9.4vw, max(56px, 14svh), 160px);
+    --rebound: linear(0, .103 3%, .352 6%, .717 10%, .977 14%, 1.108 18%, 1.155 22%, 1.143 26%, 1.072 33%, .992 42%, .972 47%, .974 53%, .996 64%, 1.006 72%, 1);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
   }
-  @supports (color: color(display-p3 1 1 1)) {
+
+  @media (prefers-color-scheme: dark) {
     :root {
-      --gold: color(display-p3 1 0.8 0.2);
-      --teal: color(display-p3 0.36 0.88 0.78);
+      --paper: #171719;
+      --ink: #f8f8f6;
+      --text: #d1d1cf;
+      --muted: #adadac;
+      --soft: #29292c;
+      --shadow: 0 0 0;
     }
   }
 
   * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  html { -webkit-text-size-adjust: 100%; }
+  body, h1, h2, p, dl, dd { margin: 0; }
   body {
-    margin: 0; overflow-x: clip;
-    background: var(--bg); color: var(--text);
-    font: 1.0625rem/1.55 system-ui, -apple-system, sans-serif;
-    -webkit-font-smoothing: antialiased;
+    min-height: 100svh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    letter-spacing: -.02em;
   }
-  a { color: inherit; text-underline-offset: 3px; }
-  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-  code, pre { font-family: var(--mono); font-size: 0.88em; }
-  kbd { font-family: inherit; white-space: nowrap; }
-  img { display: block; }
-  button { font: inherit; color: inherit; cursor: pointer; }
-
-  .sky {
-    position: absolute; inset: 0 0 auto; height: 1500px; z-index: -2; pointer-events: none;
-    background:
-      radial-gradient(ellipse 50% 35% at 18% 12%, rgb(140 100 220 / 0.22), transparent 70%),
-      radial-gradient(ellipse 40% 30% at 88% 22%, rgb(60 200 180 / 0.12), transparent 70%);
-    mask-image: linear-gradient(#000 55%, transparent);
+  button, a {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
   }
-  .sky::before {
-    content: ""; position: absolute; inset: 0;
-    background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='720' height='640'><circle cx='331' cy='154' r='0.8' fill='%23fff' opacity='0.77'/><circle cx='548' cy='96' r='0.7' fill='%23ffeedd' opacity='0.73'/><circle cx='219' cy='38' r='0.5' fill='%23fff' opacity='0.63'/><circle cx='246' cy='92' r='0.9' fill='%23ffeedd' opacity='0.63'/><circle cx='126' cy='228' r='1.1' fill='%23fff' opacity='0.76'/><circle cx='590' cy='599' r='0.8' fill='%23fff' opacity='0.38'/><circle cx='47' cy='570' r='1.3' fill='%23d8dcff' opacity='0.44'/><circle cx='147' cy='553' r='0.5' fill='%23ffeedd' opacity='0.72'/><circle cx='698' cy='185' r='0.5' fill='%23fff' opacity='0.73'/><circle cx='381' cy='99' r='0.9' fill='%23ffeedd' opacity='0.81'/><circle cx='61' cy='633' r='0.6' fill='%23ffeedd' opacity='0.67'/><circle cx='437' cy='321' r='0.8' fill='%23d8dcff' opacity='0.73'/><circle cx='370' cy='306' r='0.6' fill='%23fff' opacity='0.87'/><circle cx='83' cy='588' r='0.7' fill='%23fff' opacity='0.69'/><circle cx='459' cy='294' r='0.9' fill='%23fff' opacity='0.99'/><circle cx='524' cy='428' r='0.6' fill='%23fff' opacity='0.84'/><circle cx='500' cy='431' r='0.5' fill='%23fff' opacity='0.98'/><circle cx='571' cy='586' r='1.3' fill='%23fff' opacity='0.92'/><circle cx='348' cy='358' r='0.9' fill='%23d8dcff' opacity='0.67'/><circle cx='70' cy='95' r='0.7' fill='%23fff' opacity='0.66'/><circle cx='62' cy='317' r='1.1' fill='%23d8dcff' opacity='0.73'/><circle cx='291' cy='395' r='1.1' fill='%23d8dcff' opacity='0.58'/><circle cx='363' cy='172' r='0.9' fill='%23fff' opacity='0.43'/><circle cx='223' cy='294' r='0.6' fill='%23d8dcff' opacity='0.83'/><circle cx='400' cy='508' r='0.5' fill='%23d8dcff' opacity='0.46'/><circle cx='562' cy='284' r='0.6' fill='%23ffeedd' opacity='0.88'/><circle cx='285' cy='425' r='0.7' fill='%23d8dcff' opacity='0.79'/><circle cx='236' cy='154' r='0.5' fill='%23fff' opacity='0.46'/><circle cx='674' cy='238' r='0.5' fill='%23ffeedd' opacity='0.67'/><circle cx='186' cy='269' r='0.7' fill='%23d8dcff' opacity='0.35'/><circle cx='547' cy='378' r='0.9' fill='%23fff' opacity='0.72'/><circle cx='707' cy='527' r='0.9' fill='%23fff' opacity='0.78'/><circle cx='467' cy='572' r='0.8' fill='%23d8dcff' opacity='0.61'/><circle cx='106' cy='493' r='1.1' fill='%23fff' opacity='0.61'/><circle cx='68' cy='213' r='0.8' fill='%23fff' opacity='0.46'/><circle cx='615' cy='53' r='0.5' fill='%23fff' opacity='0.35'/><circle cx='549' cy='103' r='0.7' fill='%23fff' opacity='0.75'/><circle cx='212' cy='628' r='0.8' fill='%23fff' opacity='0.45'/><circle cx='355' cy='616' r='0.7' fill='%23fff' opacity='0.66'/><circle cx='499' cy='477' r='0.8' fill='%23fff' opacity='0.66'/><circle cx='147' cy='104' r='1.1' fill='%23fff' opacity='0.57'/><circle cx='490' cy='165' r='0.9' fill='%23ffeedd' opacity='0.37'/><circle cx='370' cy='150' r='1.1' fill='%23fff' opacity='0.7'/><circle cx='540' cy='305' r='1.1' fill='%23fff' opacity='0.91'/><circle cx='530' cy='375' r='0.6' fill='%23fff' opacity='0.58'/><circle cx='545' cy='554' r='1.3' fill='%23fff' opacity='0.68'/><circle cx='627' cy='199' r='1.3' fill='%23d8dcff' opacity='0.51'/><circle cx='232' cy='204' r='0.9' fill='%23fff' opacity='0.67'/><circle cx='28' cy='286' r='0.8' fill='%23ffeedd' opacity='0.52'/><circle cx='352' cy='457' r='1.3' fill='%23fff' opacity='0.96'/><circle cx='373' cy='82' r='0.6' fill='%23d8dcff' opacity='0.42'/><circle cx='201' cy='345' r='0.6' fill='%23ffeedd' opacity='0.66'/><circle cx='1' cy='490' r='1.1' fill='%23fff' opacity='0.57'/><circle cx='676' cy='122' r='0.8' fill='%23fff' opacity='0.86'/><circle cx='489' cy='182' r='0.8' fill='%23fff' opacity='0.86'/><circle cx='88' cy='405' r='0.8' fill='%23fff' opacity='0.61'/><circle cx='162' cy='174' r='0.6' fill='%23ffeedd' opacity='0.37'/><circle cx='476' cy='149' r='0.9' fill='%23d8dcff' opacity='0.89'/><circle cx='673' cy='358' r='0.6' fill='%23fff' opacity='0.71'/><circle cx='21' cy='14' r='1.3' fill='%23fff' opacity='0.98'/><circle cx='539' cy='142' r='0.8' fill='%23fff' opacity='0.99'/><circle cx='216' cy='28' r='0.7' fill='%23ffeedd' opacity='0.49'/><circle cx='246' cy='600' r='0.7' fill='%23d8dcff' opacity='0.52'/><circle cx='134' cy='62' r='1.1' fill='%23d8dcff' opacity='0.58'/><circle cx='678' cy='597' r='1.3' fill='%23d8dcff' opacity='0.94'/><circle cx='513' cy='133' r='0.9' fill='%23ffeedd' opacity='0.45'/><circle cx='19' cy='450' r='1.3' fill='%23fff' opacity='0.47'/><circle cx='153' cy='176' r='0.6' fill='%23fff' opacity='0.66'/><circle cx='569' cy='63' r='0.7' fill='%23ffeedd' opacity='0.79'/><circle cx='568' cy='494' r='1.3' fill='%23ffeedd' opacity='0.85'/></svg>") 0 0 / 720px 640px;
-    mask-image: radial-gradient(ellipse 560px 320px at calc(50% - 200px) 300px, transparent 70%, #000 100%), linear-gradient(#000 55%, transparent);
-    mask-composite: intersect; -webkit-mask-composite: source-in;
+  :focus-visible { outline: 2px solid #4686ff; outline-offset: 5px; }
+  svg { flex: none; }
+  header, nav, nav a, .action, footer {
+    display: flex;
+    align-items: center;
   }
-
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
-
-  nav { display: flex; align-items: center; justify-content: space-between; height: 72px; }
-  nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 1.125rem; text-decoration: none; }
-  nav .brand img { width: 34px; height: 34px; }
-  nav .out { text-decoration: none; padding: 8px 14px; margin-inline-end: -14px; border-radius: 999px; color: var(--muted); font-size: 0.9375rem; }
-
-  .hero { padding: 72px 0 0; }
+  header {
+    padding: clamp(14px, 2.7svh, 36px) 3.6vw 0;
+    justify-content: space-between;
+  }
+  nav { font-size: clamp(16px,1.2vw,19px); gap: clamp(22px, 2.6vw, 42px); font-weight: 500; }
+  nav a { text-decoration: none; gap: 4px; }
+  nav a, nav button { padding-block: 11px; }
+  nav :is(a,button):hover { opacity: .65; }
+  .logo { display: grid; place-items: center; border-radius: 50%; }
+  .logo img {
+    display: block;
+    width: clamp(44px, 4vw, 60px);
+    height: auto;
+    border-radius: 50%;
+    transition: transform 420ms var(--rebound);
+  }
+  .logo:is(:hover,:focus-visible) img { transform: translateY(-4%) rotate(-9deg); }
+  .logo:active img { transform: scale(.9); transition-duration: 60ms; }
+  main {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px 0 max(35px, 7svh);
+  }
+  .keys {
+    position: relative;
+    width: var(--size);
+    height: calc(1.72 * var(--size));
+    flex: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .key {
+    position: absolute;
+    inset: 0 0 auto;
+    width: 100%;
+    aspect-ratio: 1;
+    transform-origin: center 672%;
+    transform: rotate(calc(var(--i) * 11.3deg));
+    border-radius: 14%;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .key img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    border-radius: 14%;
+    pointer-events: none;
+    box-shadow: 0 2px 3px -1px rgb(var(--shadow) / .36),
+                1px 6px 9px -2px rgb(var(--shadow) / .24),
+                3px 16px 24px -5px rgb(var(--shadow) / .16);
+    transition: transform .43s var(--rebound), box-shadow .24s ease-out;
+  }
+  @media (hover:hover) {
+    .key:hover img { transform: translateY(-3%) scale(1.025); }
+  }
+  .key.down img {
+    transform: perspective(360px) translateY(5%) rotateX(-7deg) scale(.93);
+    box-shadow: 0 2px 3px rgb(var(--shadow) / .3), 0 0 13px -1px color-mix(in srgb, var(--color) 32%, transparent);
+    transition: transform 68ms cubic-bezier(.21,.65,.27,1), box-shadow 65ms ease-out;
+  }
   h1 {
-    font-size: clamp(2.5rem, 6vw, 4rem); line-height: 1.04; letter-spacing: -0.02em; font-weight: 600;
-    margin: 0 0 20px; max-width: 12ch; text-wrap: balance;
+    font-size: clamp(74px, calc(var(--size) * 1.035), 162px);
+    line-height: 1.1;
+    letter-spacing: -.049em;
+    padding-right: .06em;
+    font-weight: 600;
   }
-  .lede { font-size: clamp(1.0625rem, 1.6vw, 1.25rem); line-height: 1.5; color: var(--muted); max-width: 32em; margin: 0 0 32px; text-wrap: pretty; }
-
-  .install {
-    display: flex; align-items: center; gap: 12px; max-width: 860px; margin: 0; text-align: start;
-    background: rgb(10 12 23 / 0.8); border-radius: 16px; padding: 6px 6px 6px 18px;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 10px 40px -10px rgb(120 110 255 / 0.35);
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  .about {
+    font-size: clamp(19px,1.7vw,29px);
+    line-height: 1.38;
+    color: var(--text);
+    letter-spacing: -.03em;
+    margin: 14px 12px clamp(25px,4svh,40px);
   }
-  .install code {
-    flex: 1; min-width: 0; padding: 12px 0; font-size: 0.875rem; line-height: 1.5;
-    white-space: nowrap; overflow-x: auto; scrollbar-width: none;
+  .action {
+    gap: 11px;
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: 40px;
+    padding: 18px 32px 18px 28px;
+    font-size: clamp(18px, 1.34vw, 22px);
+    line-height: 24px;
+    font-weight: 550;
+    transition: opacity .15s, transform .15s;
   }
-  .install code::-webkit-scrollbar { display: none; }
-  .install code.cut { mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
-  .install code::before { content: "$ "; color: var(--teal); }
-  .copy {
-    flex: none; font-size: 0.9375rem; font-weight: 600; padding: 10px 18px; min-width: 96px; border: 0; border-radius: 10px;
-    color: var(--bg); background: var(--text);
-    transition: transform 150ms ease-out, filter 150ms ease-out;
+  .action:hover { opacity: .87; }
+  .action:active { transform: scale(.96); }
+  small { color: var(--muted); margin-top: 16px; font-size: clamp(14px,1.07vw,17px); }
+  footer {
+    justify-content: center;
+    gap: 7px;
+    padding-bottom: clamp(22px, 5svh, 54px);
+    font-size: clamp(15px,1.2vw,18px);
+    color: var(--muted);
   }
-  .copy:active { transform: scale(0.96); }
-  .meta { font-size: 0.875rem; color: var(--faint); margin: 16px 0 0; text-wrap: pretty; }
-  .meta a { color: var(--muted); }
-
-  .top { overflow: clip; }
-  .stage { position: relative; margin-top: 88px; }
-  .planet {
-    position: absolute; z-index: -1; left: 50%; top: 0; width: min(1900px, 175vw); aspect-ratio: 1;
-    translate: -50% -15%; pointer-events: none;
-    mask-image: linear-gradient(#000 22%, transparent 52%);
+  .touch { display: none; }
+  @media (pointer:coarse) {
+    .touch { display: inline; }
+    .type { display: none; }
   }
-  .planet img { position: absolute; inset: 9.6%; width: 80.8%; height: 80.8%; }
-  .planet::before {
-    content: ""; position: absolute; inset: 0; border-radius: 50%;
-    background: radial-gradient(circle closest-side, transparent 74%, rgb(138 140 255 / 0.55) 77.6%, rgb(138 140 255 / 0.14) 82%, transparent 92%);
+  @media (max-width: 680px), (max-aspect-ratio: 4/5) {
+    :root { --size: min(24.6vw, max(62px, 11.6svh), 132px); }
+    header { padding: 12px 5.5vw 0; }
+    nav { font-size: 15px; }
+    .logo img { width: 40px; }
+    main { padding: 18px 0 26px; }
+    .keys {
+      width: auto;
+      height: auto;
+      display: grid;
+      grid-template-columns: repeat(3,var(--size));
+      gap: calc(.125 * var(--size));
+      margin-bottom: 22px;
+    }
+    .key { position: relative; transform: none; }
+    h1 { font-size: clamp(56px,19vw,98px); }
+    .about { font-size: clamp(14px,4.35vw,21px); margin: 11px 8px 25px; }
+    .action { padding: 13px 25px 13px 21px; }
+    small { margin-top: 12px; }
+    footer { padding-bottom: 24px; }
   }
-
-  .screen {
-    position: relative; aspect-ratio: 1280 / 800;
-    border-radius: 16px; overflow: hidden; user-select: none; -webkit-user-select: none;
-    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 50px 120px -30px #000, 0 0 90px -20px rgb(120 120 255 / 0.4);
+  @media (max-height: 680px) {
+    main { padding: 15px 0 20px; }
+    .about { margin: 8px 10px 18px; }
+    .action { padding: 13px 24px 13px 20px; }
+    small { margin-top: 10px; }
+    footer { padding-bottom: 13px; }
+    .keys { margin-bottom: 10px; }
   }
-  .mac {
-    position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0; transform: scale(var(--s, 0.84));
-    background:
-      radial-gradient(ellipse 40% 50% at 15% 85%, rgb(181 138 216 / 0.35), transparent 70%),
-      radial-gradient(ellipse 45% 40% at 70% 10%, rgb(79 224 200 / 0.12), transparent 70%),
-      linear-gradient(160deg, #141b3c, #05060f 70%);
+  @media (max-height: 600px) and (max-width: 680px) {
+    :root { --size: min(21vw, 10.9svh); }
+    h1 { font-size: 52px; }
+    header { padding-top: 5px; }
+    main { padding: 10px 0 14px; }
+    .about { font-size: min(4.3vw,16px); }
   }
-  .mac .wall { position: absolute; width: 727px; height: 727px; right: -133px; bottom: -293px; opacity: 0.95; }
-  .menubar {
-    position: relative; z-index: 2; display: flex; align-items: center; gap: 22px; height: 28px; padding: 0 16px;
-    background: rgb(10 12 28 / 0.45); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-    font-size: 13px; color: rgb(255 255 255 / 0.92);
+  @media (max-height: 510px) and (min-width: 560px) {
+    :root { --size: min(21svh, 11.3vw, 94px); }
+    header { padding-top: 5px; }
+    .logo img { width: 37px; }
+    nav { font-size: 15px; }
+    main {
+      display: grid;
+      grid-template-columns: 36% 59%;
+      grid-template-rows: repeat(4, auto);
+      justify-content: space-evenly;
+      justify-items: center;
+      align-content: center;
+      padding: 10px 2vw;
+    }
+    .keys {
+      grid-row: 1 / 5;
+      width: auto;
+      height: auto;
+      display: grid;
+      grid-template-columns: repeat(3, var(--size));
+      gap: calc(.125 * var(--size));
+      margin: 0;
+    }
+    .key { position: relative; transform: none; }
+    h1 { font-size: clamp(46px,15svh,70px); }
+    .about { margin: 7px 0 13px; font-size: clamp(13px,2.05vw,19px); }
+    .compact { display: inline; }
+    .full { display: none; }
+    .action { padding: 10px 20px 10px 16px; font-size: 16px; }
+    small { margin-top: 8px; font-size: 13px; }
+    footer { font-size: 14px; padding-bottom: 8px; }
   }
-  .menubar .logo { width: 16px; height: 16px; }
-  .menubar b { font-weight: 700; }
-  .menubar .right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
-  .strip { display: flex; gap: 3px; font-variant-numeric: tabular-nums; font-weight: 500; }
-  .strip span { min-width: 18px; height: 18px; line-height: 18px; padding: 0 5px; border-radius: 9px; text-align: center; }
-  .strip span.empty { opacity: 0.35; }
-  .strip span.current { background: rgb(255 255 255 / 0.92); color: #0b0d16; }
-  .desk { position: absolute; left: 0; top: 28px; width: 1280px; height: 772px; }
-  .hint { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; color: rgb(255 255 255 / 0.6); }
-  .hint kbd { background: rgb(255 255 255 / 0.12); padding: 2px 10px; border-radius: 6px; }
-
-  .win {
-    position: absolute; display: flex; flex-direction: column; overflow: hidden;
-    border-radius: 12px; background: #1d1e26; color: #e8e8ee; font-size: 13px; line-height: 1.45;
-    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 18px 40px -12px rgb(0 0 0 / 0.7);
+  .compact, .tagline, #gutter, [hidden] { display: none; }
+  @media (max-width: 540px) {
+    .compact { display: inline; }
+    .full { display: none; }
   }
-  .tb { flex: none; position: relative; display: flex; align-items: center; height: 30px; padding: 0 12px; background: rgb(255 255 255 / 0.04); border-bottom: 1px solid rgb(0 0 0 / 0.35); }
-  .tl { display: flex; gap: 8px; }
-  .tl i { width: 12px; height: 12px; border-radius: 50%; background: #3b3d48; }
-  .win.focused .tl i:nth-child(1) { background: #ff5f57; }
-  .win.focused .tl i:nth-child(2) { background: #febc2e; }
-  .win.focused .tl i:nth-child(3) { background: #28c840; }
-  .tt { position: absolute; left: 80px; right: 80px; text-align: center; font-weight: 600; font-size: 13px; color: rgb(255 255 255 / 0.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .win.focused .tt { color: rgb(255 255 255 / 0.85); }
-  .win.focused { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22), 0 18px 40px -12px rgb(0 0 0 / 0.7); }
-  .content { flex: 1; min-height: 0; overflow: hidden; container-type: size; position: relative; }
-
-  .app-terminal { background: #0c0e15; }
-  .term { margin: 0; padding: 14px 16px; font: 13px/1.6 var(--mono); white-space: pre; color: #dfe2ee; }
-  .term .pr { color: var(--teal); font-weight: 700; }
-  .term .dim { color: #8a8fac; }
-  .term .ok { color: #8ae48a; }
-  .term .cur { display: inline-block; width: 8px; height: 15px; vertical-align: -3px; background: #dfe2ee; }
-
-  .app-safari { background: #1b1c22; }
-  .bar-url { display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 14px; background: #24252c; border-bottom: 1px solid #000; color: #8b8d99; }
-  .bar-url .url { flex: 1; max-width: 360px; margin: 0 auto; height: 26px; line-height: 26px; border-radius: 7px; background: #33343c; text-align: center; color: #d7d8de; font-size: 12px; overflow: hidden; }
-  .page { display: flex; gap: 24px; padding: 20px 26px; }
-  .page article { flex: 1; min-width: 0; }
-  .page h3 { font: 600 28px/1.1 Georgia, "New York", serif; margin: 0 0 4px; }
-  .page .sub { color: #8b8d99; font-size: 12px; border-bottom: 1px solid #33343c; padding-bottom: 8px; margin: 0 0 12px; }
-  .page p { margin: 0 0 10px; color: #c9cad3; font-size: 13px; }
-  .infobox { flex: none; width: 200px; background: #23242b; border-radius: 8px; padding: 14px; text-align: center; font-size: 12px; color: #9a9ca8; }
-  .saturn { position: relative; width: 120px; height: 120px; margin: 6px auto 12px; }
-  .saturn::before { content: ""; position: absolute; inset: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #f8e6bd, #d1a565 55%, #6e4b28 100%); }
-  .saturn::after { content: ""; position: absolute; left: -14px; right: -14px; top: 46px; height: 28px; border-radius: 50%; border: 5px solid rgb(232 210 168 / 0.75); border-top-color: rgb(232 210 168 / 0.25); rotate: -14deg; }
-  @container (max-width: 520px) { .infobox { display: none; } }
-
-  .app-notes { background: #1e1e21; }
-  .notes { display: flex; height: 100%; }
-  .notes .list { width: 34%; max-width: 220px; border-right: 1px solid #2c2c31; padding: 10px 8px; }
-  .notes .list div { padding: 8px 10px; border-radius: 7px; margin-bottom: 2px; }
-  .notes .list div b { display: block; font-size: 13px; }
-  .notes .list div span { font-size: 12px; color: #8c8c95; }
-  .notes .list div.on { background: #6b5a1c; }
-  .notes .list div.on span { color: #e4dcbc; }
-  .notes .note { flex: 1; padding: 16px 22px; }
-  .notes h4 { margin: 0 0 12px; font-size: 22px; }
-  .notes ul { list-style: none; margin: 0; padding: 0; }
-  .notes li { display: flex; gap: 10px; align-items: center; margin-bottom: 9px; font-size: 14px; }
-  .notes li::before { content: ""; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #77777f; flex: none; }
-  .notes li.done { color: #8c8c95; }
-  .notes li.done::before { background: #e8b923 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.5l2.2 2.2 4.8-5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); box-shadow: none; }
-  @container (max-width: 440px) { .notes .list { display: none; } }
-
-  .app-xcode { background: #1f1f24; }
-  .tabs { display: flex; height: 32px; background: #19191d; border-bottom: 1px solid #000; font-size: 12px; }
-  .tabs span { padding: 0 16px; line-height: 32px; color: #8d8d96; border-right: 1px solid #000; }
-  .tabs span.on { background: #1f1f24; color: #e8e8ee; }
-  .code { margin: 0; padding: 12px 0; font: 13px/1.62 var(--mono); white-space: pre; color: #e8e8ee; counter-reset: l; }
-  .code div { counter-increment: l; }
-  .code div::before { content: counter(l); display: inline-block; width: 44px; padding-right: 14px; text-align: right; color: #55555f; }
-  .k { color: #fc5fa3; font-weight: 600; } .ty { color: #5dd8ff; } .cm { color: #7f8c98; } .fn { color: #67b7a4; }
-
-  .app-mail { background: #1e1f24; }
-  .mail { padding: 6px 0; }
-  .mail .row { display: flex; gap: 12px; padding: 10px 16px; border-bottom: 1px solid #2a2b31; }
-  .mail .row.on { background: #2a4f8a; border-radius: 8px; margin: 0 8px; padding: 10px 8px; }
-  .mail .av { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: #0b0d16; }
-  .mail .tx { flex: 1; min-width: 0; }
-  .mail .top { display: flex; justify-content: space-between; gap: 8px; }
-  .mail .top span { color: #8d8f9b; font-size: 12px; }
-  .mail .s { font-size: 13px; }
-  .mail .p { font-size: 12px; color: #8d8f9b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  .app-music { background: linear-gradient(160deg, #2a2148, #15141f 60%); }
-  .music { display: flex; gap: 22px; padding: 22px; height: 100%; }
-  .music .art { flex: none; width: 46%; max-width: 220px; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: radial-gradient(circle at 70% 20%, #3b2d72, #0b0b22); box-shadow: 0 18px 40px -10px #000; position: relative; }
-  .music .art img { position: absolute; width: 105%; left: 7.5%; top: 37.5%; }
-  .music .art span { position: absolute; left: 12px; top: 10px; font: italic 600 18px Georgia, serif; color: #f2e9ff; }
-  .music .info { flex: 1; min-width: 0; }
-  .music h4 { margin: 0; font-size: 20px; }
-  .music .by { color: #b9a9e8; margin: 0 0 14px; font-size: 14px; }
-  .music ol { margin: 0; padding: 0; list-style: none; counter-reset: t; }
-  .music li { counter-increment: t; display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgb(255 255 255 / 0.06); font-size: 13px; color: #cfc8e4; }
-  .music li::before { content: counter(t); width: 14px; color: #7d7499; }
-  .music li span { margin-left: auto; color: #7d7499; }
-  .music li.on { color: #fff; font-weight: 600; }
-  .music li.on::before { content: "♫"; color: var(--violet); }
-
-  .app-messages { background: #1c1c1e; }
-  .msgs { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; height: 100%; padding: 16px; font-size: 14px; }
-  .msgs .when { align-self: center; font-size: 11px; color: #8e8e93; margin-bottom: 4px; }
-  .msgs p { margin: 0; max-width: 72%; padding: 7px 13px; border-radius: 18px; background: #3a3a3c; align-self: flex-start; }
-  .msgs p.me { background: #0a84ff; align-self: flex-end; }
-
-  .app-finder { background: #1e1e22; }
-  .finder { display: flex; height: 100%; }
-  .finder aside { width: 30%; max-width: 170px; padding: 12px; background: rgb(255 255 255 / 0.03); font-size: 13px; color: #c9c9d0; }
-  .finder aside b { display: block; font-size: 11px; color: #77777f; margin-bottom: 6px; }
-  .finder aside div { padding: 4px 6px; border-radius: 6px; }
-  .finder aside div.on { background: rgb(255 255 255 / 0.1); }
-  .finder .grid { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 18px 22px; padding: 18px; }
-  .finder .f { width: 74px; text-align: center; font-size: 12px; color: #d4d4da; }
-  .finder .f i { display: block; width: 64px; height: 48px; margin: 0 auto 6px; border-radius: 6px; background: linear-gradient(#78c3f9, #3c9bec); position: relative; }
-  .finder .f i::before { content: ""; position: absolute; left: 0; top: -6px; width: 26px; height: 10px; border-radius: 4px 4px 0 0; background: #5aaef3; }
-  .finder .f.doc i { width: 42px; height: 54px; background: #f2f2f5; border-radius: 3px; }
-  .finder .f.doc i::before { display: none; }
-  @container (max-width: 420px) { .finder aside { display: none; } }
-
-  .keys { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 0; }
-  .keys button {
-    display: flex; gap: 8px; align-items: baseline; padding: 8px 14px; font-size: 0.9375rem; border-radius: 10px;
-    background: linear-gradient(#2a2e44, #1c1f2e); border: 0;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18), 0 2px 0 #06070c;
-    transition: transform 100ms;
+  :root {
+    --gap: #dededb;
+    --key: #f2f2f0;
+    --edge: #d6d5d0;
+    --sheet: #fff;
+    --quiet: #686867;
+    --grip: #a1a19e;
+    --copied: #13764c;
+    --space: 12px;
   }
-  .keys button:active, .keys button.down { transform: translateY(2px); box-shadow: inset 0 0 0 1px var(--gold), 0 0 0 #06070c; }
-  .keys button span { color: var(--muted); font-size: 0.875rem; }
-  .keys .gap { width: 14px; }
-
-  h2 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.1; letter-spacing: -0.015em; font-weight: 600; margin: 0 0 16px; text-wrap: balance; }
-
-  .row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: center; padding: 144px 0 0; }
-  .say p { color: var(--muted); font-size: 1.0625rem; margin: 0; max-width: 30em; text-wrap: pretty; }
-  .say kbd, .say code { color: var(--text); }
-  .shot { margin: 0; }
-
-  .menus {
-    position: relative; height: 420px; border-radius: 16px; overflow: hidden;
-    background: radial-gradient(ellipse 60% 70% at 80% 100%, rgb(181 138 216 / 0.3), transparent 70%), linear-gradient(160deg, #141b3c, #05060f 75%);
-    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
-    font-size: 13px; line-height: 22px; color: rgb(255 255 255 / 0.92);
+  @media (prefers-color-scheme:dark) {
+    :root {
+      --gap: #09090a;
+      --key: #323235;
+      --edge: #4a4a4e;
+      --sheet: #1c1c1e;
+      --quiet: #bdbdc3;
+      --grip: #59595e;
+      --copied: #6be9b1;
+    }
   }
-  .menus .bar { display: flex; justify-content: flex-end; align-items: center; gap: 16px; height: 28px; padding: 0 16px; background: rgb(10 12 28 / 0.45); }
-  .menus .bar .strip span.current { background: rgb(255 255 255 / 0.92); color: #0b0d16; }
-  .menu {
-    position: absolute; top: 32px; width: 250px; padding: 5px; border-radius: 12px;
-    background: rgb(40 41 52 / 0.92); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 20px 50px -10px rgb(0 0 0 / 0.7);
+  body { display: block; overflow-x: clip; }
+  #home {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    background: var(--paper);
+    min-height: 100svh;
+    min-width: 0;
   }
-  .menu.main { right: 42px; }
-  .menu.sub { right: 298px; top: 150px; width: 300px; }
-  .menu div { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 6px; white-space: nowrap; }
-  .menu div.on { background: #0a5bd6; }
-  .menu div.h { font-size: 11px; font-weight: 600; color: rgb(255 255 255 / 0.55); padding-top: 2px; }
-  .menu hr { border: 0; border-top: 1px solid rgb(255 255 255 / 0.1); margin: 5px 10px; }
-  .menu .k { margin-inline-start: auto; color: rgb(255 255 255 / 0.5); }
-  .menu .on .k { color: rgb(255 255 255 / 0.85); }
-  .menu .ws { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.2px rgb(255 255 255 / 0.6); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
-  .menu .ws.c { background: rgb(255 255 255 / 0.92); color: #23242e; box-shadow: none; }
-  .menu .apps { overflow: hidden; text-overflow: ellipsis; }
-  .menu .tick { width: 12px; }
-
-  .pane {
-    border-radius: 12px; overflow: hidden; background: #16171e; color: #e8e8ee;
-    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 30px 80px -20px #000;
+  .key { transform-origin: center; }
+  @media (min-width:681px) and (aspect-ratio > 4/5) and (min-height:511px) {
+    .key { transform: translateY(622%) rotate(calc(var(--i) * 11.3deg)) translateY(-622%); }
   }
-  .pane .tb { display: flex; align-items: center; height: 34px; padding: 0 14px; background: #1e1f27; border-bottom: 1px solid #000; font-size: 13px; }
-  .pane .tl i:nth-child(1) { background: #ff5f57; } .pane .tl i:nth-child(2) { background: #febc2e; } .pane .tl i:nth-child(3) { background: #28c840; }
-  .pane .tb span:last-child { flex: 1; text-align: center; margin-inline-end: 52px; color: rgb(255 255 255 / 0.75); font-weight: 600; }
-  .toml { margin: 0; padding: 18px 22px; font: 13.5px/1.7 var(--mono); white-space: pre; overflow-x: auto; color: #dfe2ee; }
-  .toml .c { color: #8a8fac; } .toml .h { color: var(--teal); } .toml .s { color: var(--violet); } .toml .n { color: var(--blue); } .toml .b { color: #ff8f6b; }
-
-  .facts { padding: 160px 0 0; }
-  .lead { color: var(--muted); font-size: 1.0625rem; max-width: 34em; margin: 0 0 48px; text-wrap: pretty; }
-  .facts dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 48px; margin: 0; font-size: 0.9375rem; padding-top: 28px; border-top: 1px solid var(--line); }
-  .facts dt { font-weight: 600; margin-bottom: 4px; }
-  .facts dd { margin: 0; color: var(--muted); text-wrap: pretty; }
-  .facts dd a { color: var(--text); }
-
-  .end { position: relative; text-align: center; padding: 160px 0 340px; overflow: hidden; }
-  .end .planet { top: auto; bottom: 0; translate: -50% 69%; width: min(1500px, 190vw); mask-image: none; }
-  .end h2 { margin-bottom: 28px; }
-  .end .install { margin: 0 auto; }
-  .end .meta { max-width: none; }
-
-  footer { position: relative; display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; padding: 28px 0 40px; color: var(--faint); font-size: 0.875rem; border-top: 1px solid var(--line); }
-  footer nav { display: flex; gap: 20px; height: auto; }
-  footer a { text-decoration: none; }
-
-  @media (hover: hover) {
-    nav .out:hover, footer a:hover { color: var(--text); }
-    .copy:hover { filter: brightness(0.92); }
-    .keys button:hover { background: linear-gradient(#33384f, #232738); }
+  .split {
+    box-sizing: border-box;
+    padding: var(--space);
+    display: grid;
+    grid-template-columns: var(--left, 48%) 16px minmax(0,1fr);
+    grid-template-rows: 1fr;
+    height: 100dvh;
+    min-height: 0;
+    background: var(--gap);
+    overflow: hidden;
   }
-
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-  @media (max-width: 760px) {
-    .hero { padding-top: 40px; }
-    .stage { margin-top: 90px; }
-    .row { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 96px; }
-    .menus { height: 400px; }
-    .menu.main { right: 12px; }
-    .menu.sub { display: none; }
-    .facts { padding-top: 112px; }
-    .facts dl { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-    .end { padding: 112px 0 220px; }
-    .keys .gap { display: none; }
-    .sky::before { mask-image: radial-gradient(ellipse 100% 430px at 50% 320px, transparent 70%, #000 100%), linear-gradient(#000 55%, transparent); }
-    .keys { gap: 6px; }
-    .keys button { padding: 8px 11px; }
-    .keys [data-cmd^="focus"] kbd, .keys [data-cmd="open"] span, .keys [data-cmd="close"] span { display: none; }
+  .split #gutter {
+    display: grid;
+    place-items: center;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+    position: relative;
+    z-index: 3;
+  }
+  #gutter::before { content:""; position:absolute; inset:0 -4px; }
+  #gutter::after {
+    content: "";
+    width: 4px;
+    height: 50px;
+    background: var(--grip);
+    border-radius: 4px;
+    transition: background .18s, transform .28s var(--rebound);
+  }
+  #gutter:is(:hover,:focus-visible,:active)::after { background: var(--ink); transform: scale(1.22); }
+  .dragging { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+  .split #home, #details {
+    min-height: 0;
+    border-radius: 23px;
+    container-type: inline-size;
+  }
+  .split #home { position: relative; z-index: 2; }
+  .split header { padding: clamp(16px,3.2vh,34px) clamp(20px,5cqw,42px) 0; }
+  .split .logo img { width: clamp(36px,6.8cqw,50px); }
+  .split nav { font-size: clamp(15px, 2.7cqw, 17px); gap: clamp(18px, 5cqw, 36px); }
+  .split main {
+    display: flex;
+    padding: 16px 0;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .split .keys {
+    --size: min(19cqw, 11.5svh, 132px);
+    display: grid;
+    grid-template-columns: repeat(3,var(--size));
+    gap: calc(var(--size) * .135);
+    width: auto;
+    height: auto;
+    margin-bottom: clamp(23px,4svh,48px);
+  }
+  .split .key { position: relative; transform: none; }
+  .split .key img { -webkit-user-drag: none; }
+  .split h1 { font-size: min(15cqw,10svh,112px); }
+  .split :is(.about, .action, small) { display: none; }
+  .split .tagline { display:block; font-size: clamp(16px,3.2cqw,23px); letter-spacing:-.03em; margin-top:10px; color:var(--text); }
+  .split footer { font-size: 15px; padding-bottom: clamp(20px,4vh,40px); }
+  #details {
+    position: relative;
+    background: var(--sheet);
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    scrollbar-width: thin;
+  }
+  #details[hidden] { display: none; }
+  #details section {
+    --gutter: clamp(24px, 7cqw, 70px);
+    width: min(100%, calc(528px + 2 * var(--gutter)));
+    margin: max(0px, 45svh - 333px) auto 0;
+    padding: clamp(24px, 5svh, 58px) var(--gutter);
+    color: var(--ink);
+    flex: none;
+  }
+  .heading, .lesson, .command, #copy, dd { display: flex; align-items: center; }
+  .heading { justify-content: space-between; gap: 8px; }
+  h2 { font-size: clamp(30px, 6.5cqw, 42px); line-height: 1.1; letter-spacing:-.053em; font-weight: 620; outline: none; }
+  h3 { margin: 0; font-size: clamp(17px,3.3cqw,20px); letter-spacing: -.028em; font-weight: 610; line-height: 1.3; }
+  .close { display: grid; place-items: center; width: 52px; height: 44px; border-radius: 9px; }
+  .close span, kbd {
+    display: inline-grid;
+    place-items: center;
+    font: 500 14px/1 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+    min-width: 30px;
+    height: 27px;
+    padding-inline: 6px;
+    background: var(--key);
+    border-radius: 7px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--ink) 4%, transparent),0 2px 0 var(--edge);
+  }
+  .close span {
+    padding: 0 13px;
+    height: 30px;
+    border-radius: 8px;
+    font-size: 15px;
+    transition: transform .32s var(--rebound),box-shadow .15s;
+  }
+  .close svg { display: none; }
+  .close:hover span { transform: translateY(-2px); }
+  .close:active span { transform: translateY(2px); box-shadow:none; transition-duration: .05s; }
+  #details p { color: var(--quiet); line-height: 1.45; font-size: clamp(15px, 2.85cqw, 17px); letter-spacing:-.018em; text-wrap: pretty; }
+  .lesson { gap: clamp(14px, 3.5cqw, 22px); align-items: flex-start; margin-top: clamp(20px, 3.4svh, 33px); }
+  .lesson img {
+    width: clamp(43px, 9.8cqw, 57px);
+    height: auto;
+    flex: none;
+    margin-top: 2px;
+    filter: drop-shadow(0 2px 2px #18120018) drop-shadow(0 5px 6px #1812000f);
+  }
+  .lesson p { margin-top: 4px; }
+  .on-phone { display: none; }
+  .shortcut-title { margin: clamp(30px, 5.4svh, 54px) 0 19px; }
+  dl { display:grid; grid-template-columns: 1fr auto; align-items:center; gap: 14px 10px; color: var(--text); }
+  dd { justify-content: flex-end; gap:5px; color:var(--ink); }
+  kbd[aria-label] { font-size:17px; }
+  #details .requirement { margin-top: 10px; }
+  .command {
+    gap: 12px;
+    background: var(--soft);
+    border-radius: 15px;
+    margin-top: 18px;
+    padding: 17px 15px 17px 19px;
+    justify-content: space-between;
+  }
+  code {
+    font: 13.5px/1.65 ui-monospace,Menlo,monospace;
+    letter-spacing: -.025em;
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+    user-select: all;
+    -webkit-user-select: all;
+  }
+  #copy {
+    background: var(--ink); color: var(--paper);
+    padding: 0 14px;
+    height: 40px;
+    border-radius: 12px;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 550;
+    gap: 7px;
+    flex:none;
+    transition: transform .28s var(--rebound),background .16s;
+  }
+  #copy:active { transform: scale(.94); }
+  #copy .tick, #copy.done g { display:none; }
+  #copy.done .tick { display:block; stroke-dasharray: 24; animation: check .32s ease-out; }
+  #copy.done { background:var(--copied); }
+  @keyframes check { from {stroke-dashoffset:24;} to {stroke-dashoffset:0;} }
+  #feedback { color: var(--text); font-size: 14px; }
+  #feedback:not(:empty) { margin-top: 8px; }
+  #details .fine { font-size: 14px; margin-top: clamp(26px,4.8svh,48px); line-height:1.65; }
+  .fine a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+  .fine a:hover { color: var(--ink); }
+  @container (max-width: 620px) {
+    .command { padding: 15px; }
+    #copy { width: 41px; padding:0; }
+    #copy span { display:none; }
+    code { font-size: 13px; }
+    kbd { min-width: 26px; height: 25px; font-size: 13px; }
+    dd { gap:4px; }
+    dl { font-size: 15px; }
+  }
+  @container (max-width: 485px) {
+    #details section { --gutter: 22px; }
+    .lesson { gap: 14px; }
+    .command { flex-direction: column; align-items: stretch; padding: 14px 16px; }
+    #copy { width: auto; align-self: flex-start; padding: 0 14px; height: 38px; }
+    #copy span { display:inline; }
+    kbd { min-width: 22px; height: 23px; padding-inline: 4px; border-radius: 5px; }
+    kbd[aria-label] { font-size: 15px; }
+    dl { font-size: 14px; }
+  }
+  @media (max-width: 820px), (max-height: 475px) {
+    .on-phone { display: inline; }
+    .on-desktop { display: none; }
+    .split { --space: 7px; grid-template-columns: 1fr; grid-template-rows:auto minmax(0,1fr); gap: 8px; }
+    .split #home { display:flex; justify-content:center; padding: 10px 6px; border-radius: 15px; }
+    .split #details { border-radius: 19px; }
+    .split #gutter, .split header, .split footer, .split :is(h1,.tagline) { display:none; }
+    .split main { padding:0; }
+    .split .keys { --size: min(9.95cqw, 58px); grid-template-columns:repeat(9,var(--size)); gap: min(1.18cqw,8px); margin: 0; }
+    .split .key img { box-shadow:0 2px 3px #16110525; }
+    .split .key.down img { box-shadow:0 1px 2px #16110528; }
+    #details section { padding-block:22px 28px; margin-block: max(0px, 50svh - 405px) 0; }
+    .heading { position:sticky; background: var(--sheet); top:0; z-index:1; padding-block:8px; margin-block:-8px; }
+  }
+  @media (max-width: 820px), (max-height: 475px), (pointer:coarse) {
+    .close { width:44px; margin-right:-6px; }
+    .close span { display:none; }
+    .close svg { display:block; width: 32px; height: 32px; padding: 8px; background: var(--soft); border-radius: 50%; }
+  }
+  .visually-hidden { position:absolute; overflow:hidden; width:1px; height:1px; clip-path:inset(50%); white-space:nowrap; }
+  h2:focus { outline: none; }
+  #install .start { margin-top: 38px; }
+  .shortcut-title { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 7px; }
+  .shortcut-title span { font-size: 14px; color: var(--quiet); font-weight: 400; letter-spacing: -.01em; }
+  .host { white-space: nowrap; }
+  @container (max-width: 620px) {
+    .shortcut-title span { font-size: 13px; }
+  }
+  @container (max-width: 420px) {
+    code { font-size: 12.5px; }
+    .shortcut-title span { font-size: 12px; }
+  }
+  @container (max-width: 340px) {
+    #details section { --gutter: 16px; }
+    .host { white-space: normal; }
+  }
+  @container (min-width: 621px) {
+    #copy { min-width: 103px; }
+    .command { padding-inline: 16px; gap: 10px; }
+    code { font-size: 13px; }
+  }
+  @media (min-height:476px) and (max-height:580px) and (min-width:821px) {
+    .split .keys { --size: 10svh; margin-bottom:14px; }
+    .split .tagline { margin-top: 4px; }
+    .split main { padding: 4px 0; }
+  }
+  @media (max-height:720px) and (min-width:821px) {
+    #details section { padding-block: 21px; }
+    .lesson { margin-top: 18px; }
+    .shortcut-title { margin: 26px 0 14px; }
+    dl { row-gap: 11px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .copy, .keys button { transition: none; }
+    *, *::before, *::after, .key.down img, .logo img, .key img, .action { transition: none !important; animation: none !important; }
+    .key:hover img, .logo:hover img { transform: none; }
+    .key.down img { filter: brightness(.86); transform: none; }
   }
 </style>
 </head>
 <body>
-<div class="sky" aria-hidden="true"></div>
-
-<div class="wrap">
-  <nav aria-label="Main">
-    <a class="brand" href="#"><img src="logo.webp" alt="" width="34" height="34">Planets</a>
-    <a class="out" href="https://github.com/levelorbit/Planets">GitHub</a>
+<div id="home">
+<header>
+  <button class="logo" aria-label="Play a tune" title="Play a tune"><img src="logo.webp" width="54" height="54" alt=""></button>
+  <nav>
+    <button data-open="shortcuts">How it works</button>
+    <a href="https://github.com/levelorbit/Planets">GitHub <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><path d="M3.5 12.5 12.5 3.5M4 3.5H12.5V12" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></a>
   </nav>
-
-</div>
-
+</header>
 <main>
-<div class="top">
-<div class="wrap">
-  <header class="hero">
-    <h1>Every window in its place.</h1>
-    <p class="lede">Side-by-side tiling and nine workspaces for macOS 26 on Apple silicon.</p>
-    <div class="install" id="install">
-      <code id="cmd">curl -fsSL https://raw.githubusercontent.com/levelorbit/Planets/main/install.sh | sh</code>
-      <button class="copy" type="button" data-copy="cmd">Copy</button>
-    </div>
-    <p class="meta">macOS 26+, Apple silicon · MIT · <a href="https://github.com/levelorbit/Planets/blob/main/install.sh">install.sh</a></p>
-  </header>
-</div>
-
-<div class="stage">
-  <div class="planet" aria-hidden="true"><img src="planet-1024.webp" srcset="planet-1024.webp 1024w, planet-2048.webp 2048w" sizes="min(1535px, 141vw)" alt="" width="1024" height="1024"></div>
-  <div class="wrap">
-    <div class="screen" id="screen" role="img" aria-label="A Mac running Planets, its windows tiled side by side. The keys below drive it, and so do Option with 1 to 3 or H, J, K and L.">
-      <div class="mac" id="mac">
-        <img class="wall" src="planet-1024.webp" srcset="planet-1024.webp 1024w, planet-2048.webp 2048w" sizes="min(613px, 57vw)" alt="" width="1024" height="1024">
-        <div class="menubar" aria-hidden="true">
-          <img class="logo" src="logo.webp" alt="" width="16" height="16">
-          <b id="appname">Terminal</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span>
-          <span class="right"><span class="strip" id="strip"></span><span>Tue 9:41</span></span>
-        </div>
-        <div class="desk" id="desk">
-          <div class="hint" id="hint" hidden><span>Workspace <span id="hintws"></span> is empty. Open one with <kbd>⌘N</kbd> below.</span></div>
-        </div>
-      </div>
-    </div>
-    <div class="keys" role="group" aria-label="Demo keys">
-      <button type="button" data-cmd="ws:1"><kbd>⌥1</kbd><span class="sr"> workspace 1</span></button>
-      <button type="button" data-cmd="ws:2"><kbd>⌥2</kbd><span class="sr"> workspace 2</span></button>
-      <button type="button" data-cmd="ws:3"><kbd>⌥3</kbd><span class="sr"> workspace 3</span></button>
-      <span class="gap"></span>
-      <button type="button" data-cmd="focus:left"><kbd>⌥H</kbd><span aria-hidden="true">←</span><span class="sr"> focus left</span></button>
-      <button type="button" data-cmd="focus:down"><kbd>⌥J</kbd><span aria-hidden="true">↓</span><span class="sr"> focus down</span></button>
-      <button type="button" data-cmd="focus:up"><kbd>⌥K</kbd><span aria-hidden="true">↑</span><span class="sr"> focus up</span></button>
-      <button type="button" data-cmd="focus:right"><kbd>⌥L</kbd><span aria-hidden="true">→</span><span class="sr"> focus right</span></button>
-      <span class="gap"></span>
-      <button type="button" data-cmd="open"><kbd>⌘N</kbd><span>new window</span></button>
-      <button type="button" data-cmd="close"><kbd>⌘W</kbd><span>close</span></button>
-    </div>
-    <p class="sr" aria-live="polite" id="status"></p>
+  <div class="keys" role="group" aria-label="Play the planets with keys 1 through 9">
+    <button class="key" style="--i:-4;--color:#9a8994" aria-label="1, Mercury" aria-keyshortcuts="1"><img src="k1.webp" width="380" height="380" draggable="false" alt=""></button>
+    <button class="key" style="--i:-3;--color:#ffac1d" aria-label="2, Venus" aria-keyshortcuts="2"><img src="k2.webp" width="380" height="380" draggable="false" alt=""></button>
+    <button class="key" style="--i:-2;--color:#13b375" aria-label="3, Earth" aria-keyshortcuts="3"><img src="k3.webp" width="380" height="380" draggable="false" alt=""></button>
+    <button class="key" style="--i:-1;--color:#ff5e23" aria-label="4, Mars" aria-keyshortcuts="4"><img src="k4.webp" width="380" height="380" draggable="false" alt=""></button>
+    <button class="key" style="--i:0;--color:#e49050" aria-label="5, Jupiter" aria-keyshortcuts="5"><img src="k5.webp" width="380" height="380" draggable="false" alt=""></button>
+    <button class="key" style="--i:1;--color:#eba737" aria-label="6, Saturn" aria-keyshortcuts="6"><img src="k6.webp" width="380" height="380" draggable="false" alt=""></button>
+    <button class="key" style="--i:2;--color:#11c4cb" aria-label="7, Uranus" aria-keyshortcuts="7"><img src="k7.webp" width="380" height="380" draggable="false" alt=""></button>
+    <button class="key" style="--i:3;--color:#4075fa" aria-label="8, Neptune" aria-keyshortcuts="8"><img src="k8.webp" width="380" height="380" draggable="false" alt=""></button>
+    <button class="key" style="--i:4;--color:#9548fd" aria-label="9, Tidewater" aria-keyshortcuts="9"><img src="k9.webp" width="380" height="380" draggable="false" alt=""></button>
   </div>
+  <h1>Planets</h1>
+  <p class="tagline">A tiling window manager for Mac.</p>
+  <p class="about"><span class="full">Planets arranges your Mac windows side by side.</span><span class="compact">Your Mac windows open side by side.</span><br>Switch between nine workspaces with&nbsp;⌥1–9.</p>
+  <button class="action" data-open="install"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="m4 5 7 7-7 7m8-1h8" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>Install Planets</button>
+  <small>macOS 26+ on Apple silicon</small>
+</main>
+<footer>
+  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M9 5.3 21 2v14.1a3.9 3.1 -17 1 1-2-2.6V7.1l-8 2.2v9a3.9 3.1 -17 1 1-2-2.6Z"/></svg>
+  <span class="type">Press 1–9 to play</span>
+  <span class="touch">Tap a planet to play</span>
+</footer>
 </div>
-</div>
-
-<div class="wrap">
-  <section class="row" aria-labelledby="menu">
-    <div class="say">
-      <h2 id="menu">One menu.</h2>
-      <p><kbd>⌥B</kbd> lists workspaces, shortcuts, config, and updates. Shortcuts preserve dead keys and follow Dvorak and AZERTY layouts.</p>
+<div id="gutter" role="separator" aria-label="Resize panes" aria-orientation="vertical" aria-controls="home" tabindex="0"></div>
+<aside id="details" hidden>
+  <section id="shortcuts" aria-labelledby="shortcuts-title" hidden>
+    <div class="heading">
+      <h2 id="shortcuts-title" tabindex="-1">How it works</h2>
+      <button class="close" aria-label="Close" aria-keyshortcuts="Escape" title="Close (Escape)"><span aria-hidden="true">esc</span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m3 3 12 12M15 3 3 15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
     </div>
-    <figure class="shot" role="img" aria-label="The Planets menu showing workspaces, tiling toggle, config, keyboard shortcuts, login item, update, and quit.">
-      <div class="menus" aria-hidden="true">
-        <div class="bar"><span class="strip"><span class="current">1</span><span>2</span><span>3</span></span><span>Tue 9:41</span></div>
-        <div class="menu main">
-          <div><span class="ws c">1</span><span class="apps">Terminal, Safari, Notes</span></div>
-          <div><span class="ws">2</span><span class="apps">Xcode, Mail</span></div>
-          <div><span class="ws">3</span><span class="apps">Music</span></div>
-          <hr>
-          <div><span class="tick"></span>Pause Tiling</div>
-          <div><span class="tick"></span>Open Config<span class="k">⌘,</span></div>
-          <div class="on"><span class="tick"></span>Keyboard Shortcuts<span class="k">›</span></div>
-          <div><span class="tick">✓</span>Open at Login</div>
-          <hr>
-          <div><span class="tick"></span>Restart to Update to 0.1.2</div>
-          <div><span class="tick"></span>Quit Planets<span class="k">⌘Q</span></div>
-        </div>
-        <div class="menu sub">
-          <div class="h">Workspaces</div>
-          <div>Go to workspace<span class="k">⌥ 1–9</span></div>
-          <div>Send window to workspace<span class="k">⌥⇧ 1–9</span></div>
-          <hr>
-          <div class="h">Focus</div>
-          <div>Focus neighbouring window<span class="k">⌥ H J K L</span></div>
-          <hr>
-          <div class="h">Windows</div>
-          <div>Swap with neighbouring window<span class="k">⌥⇧ H J K L</span></div>
-          <hr>
-          <div class="h">Other</div>
-          <div>Open the workspace menu<span class="k">⌥ B</span></div>
-        </div>
+    <div class="lesson">
+      <img src="tile.webp" alt="" width="54" height="54">
+      <div>
+        <h3>Open a window</h3>
+        <p>Planets resizes the others to make room. <span class="on-desktop">Try dragging the divider between these two panes.</span><span class="on-phone">Drag an edge to adjust the split.</span></p>
       </div>
-    </figure>
-  </section>
-
-  <section class="row" aria-labelledby="config">
-    <div class="say">
-      <h2 id="config">Plain text config.</h2>
-      <p><code>planets.toml</code> reloads on save. Invalid edits keep the previous config active and report the error in the menu. Set <code>auto_update = false</code> to disable automatic updates.</p>
     </div>
-    <figure class="shot" role="img" aria-label="planets.toml open in an editor showing shortcut key, gaps, ignored apps, and a workspace rule for Slack.">
-      <div class="pane" aria-hidden="true">
-        <div class="tb"><span class="tl"><i></i><i></i><i></i></span><span>planets.toml</span></div>
-<pre class="toml">shortcut_key = <span class="s">"option"</span>
-gaps = <span class="n">10</span>
-ignore = [<span class="s">"Finder"</span>]
-
-<span class="h">[[app]]</span>
-name = <span class="s">"Slack"</span>
-workspace = <span class="s">"3"</span></pre>
+    <div class="lesson">
+      <img src="space.webp" alt="" width="54" height="54">
+      <div>
+        <h3>Switch workspaces</h3>
+        <p>Keep your editor on&nbsp;1 and chat on&nbsp;2. Press ⌥2 to check messages, then ⌥1 to get back to work.</p>
       </div>
-    </figure>
-  </section>
-
-  <section class="facts" aria-labelledby="back">
-    <h2 id="back">Windows always return.</h2>
-    <p class="lead">Hidden workspace windows park off-screen and restore on quit. Crashes auto-restart with layouts intact.</p>
+    </div>
+    <div class="lesson">
+      <img src="swap.webp" alt="" width="54" height="54">
+      <div>
+        <h3>Swap windows</h3>
+        <p>Drag one window onto another to trade places.</p>
+      </div>
+    </div>
+    <h3 class="shortcut-title">Keyboard shortcuts<span>⌥ Option　⇧ Shift</span></h3>
     <dl>
-      <div><dt>One permission</dt><dd>Accessibility, required by macOS to move windows.</dd></div>
-      <div><dt>Clean uninstall</dt><dd>Quit from the menu bar, then delete from Applications.</dd></div>
-      <div><dt>Open source</dt><dd>MIT License. <a href="https://github.com/levelorbit/Planets">Source</a></dd></div>
+      <dt>Switch workspaces</dt><dd><kbd aria-label="Option">⌥</kbd><kbd>1–9</kbd></dd>
+      <dt>Send to workspace</dt><dd><kbd aria-label="Option">⌥</kbd><kbd aria-label="Shift">⇧</kbd><kbd>1–9</kbd></dd>
+      <dt>Focus left, down, up, right</dt><dd><kbd aria-label="Option">⌥</kbd><kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd></dd>
+      <dt>Swap windows</dt><dd><kbd aria-label="Option">⌥</kbd><kbd aria-label="Shift">⇧</kbd><kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd></dd>
+      <dt>Open the menu</dt><dd><kbd aria-label="Option">⌥</kbd><kbd>B</kbd></dd>
     </dl>
   </section>
-</div>
-
-<section class="end">
-  <div class="planet" aria-hidden="true"><img src="planet-1024.webp" srcset="planet-1024.webp 1024w, planet-2048.webp 2048w" sizes="min(1212px, 154vw)" alt="" width="1024" height="1024" loading="lazy"></div>
-  <div class="wrap">
-    <h2>Install Planets</h2>
-    <div class="install">
-      <code id="cmd2">curl -fsSL https://raw.githubusercontent.com/levelorbit/Planets/main/install.sh | sh</code>
-      <button class="copy" type="button" data-copy="cmd2">Copy</button>
+  <section id="install" aria-labelledby="install-title" hidden>
+    <div class="heading">
+      <h2 id="install-title" tabindex="-1">Install Planets</h2>
+      <button class="close" aria-label="Close" aria-keyshortcuts="Escape" title="Close (Escape)"><span aria-hidden="true">esc</span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m3 3 12 12M15 3 3 15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
     </div>
-    <p class="meta">Not notarized (installed via curl) · <a href="https://github.com/levelorbit/Planets/blob/main/install.sh">install.sh</a> · <span id="version"><a href="https://github.com/levelorbit/Planets/releases">Releases</a></span></p>
-  </div>
-</section>
-
-</main>
-
-<div class="wrap">
-  <footer>
-    <span>Planets · MIT License</span>
-    <nav aria-label="Footer">
-      <a href="https://github.com/levelorbit/Planets">Source</a>
-      <a href="https://github.com/levelorbit/Planets/releases">Releases</a>
-      <a href="https://github.com/levelorbit/Planets/issues">Report a problem</a>
-    </nav>
-  </footer>
-</div>
-
+    <p class="requirement">macOS 26 or later on Apple silicon</p>
+    <div class="lesson start">
+      <img src="term.webp" alt="" width="54" height="54">
+      <div>
+        <h3>Run in Terminal</h3>
+        <p>Paste the command below and press Return.</p>
+      </div>
+    </div>
+    <div class="command">
+      <code>curl -fsSL <span class="host">https://raw.githubusercontent.com/</span><wbr><span>levelorbit/<wbr>Planets/<wbr>main/<wbr>install.sh</span> | sh</code>
+      <button id="copy" aria-label="Copy command">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <g><rect x="7" y="7" width="10.5" height="11" rx="2.5"/><path d="M4.5 13H4A2 2 0 0 1 2 11V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v.5"/></g>
+          <path class="tick" d="m3 10 4.5 4.5L17 5"/>
+        </svg>
+        <span>Copy</span>
+      </button>
+    </div>
+    <div id="feedback" role="status"></div>
+    <div class="lesson">
+      <img src="access.webp" alt="" width="54" height="54">
+      <div>
+        <h3>Allow Accessibility access</h3>
+        <p>When macOS asks, enable Planets in System Settings so it can move and resize windows.</p>
+      </div>
+    </div>
+    <div class="lesson">
+      <img src="logo.webp" alt="" width="54" height="54">
+      <div>
+        <h3>Open the menu</h3>
+        <p>Press ⌥B to see your workspaces and shortcuts.</p>
+      </div>
+    </div>
+    <p class="fine"><a href="https://github.com/levelorbit/Planets/blob/main/install.sh" target="_blank" rel="noopener">View install script <span aria-hidden="true">↗</span></a></p>
+  </section>
+</aside>
 <script>
-(() => {
-  const W = 1280, H = 772, GAP = 10, MAX = 6;
-  const $ = (id) => document.getElementById(id);
-  const screen = $("screen"), mac = $("mac"), desk = $("desk"), status = $("status");
+const keys = [...document.querySelectorAll(".key")];
+const notes = [48, 55, 60, 62, 64, 67, 69, 72, 76];
+let audio;
+let output;
 
-  const fit = () => mac.style.setProperty("--s", screen.clientWidth / 1280);
-  fit();
-  new ResizeObserver(fit).observe(screen);
-
-  const trees = { 1: null, 2: null, 3: null }, focus = { 1: null, 2: null, 3: null }, wins = {};
-  let current = 1, nextId = 0, nextOpen = 0;
-  const OPEN = ["Messages", "Finder", "Notes", "Safari", "Terminal", "Music", "Mail", "Xcode"];
-  const TITLE = { Terminal: "~ — zsh", Safari: "Saturn — Wikipedia", Notes: "Notes", Xcode: "Dwindle.swift", Mail: "Inbox", Music: "Music", Messages: "Mira", Finder: "Home" };
-
-  const size = (t) => !t ? 0 : "id" in t ? 1 : size(t.a) + size(t.b);
-  const count = (n) => size(trees[n]);
-  const termText = () => {
-    const rows = [1, 2, 3].map((n) => `${(n + (n === current ? "*" : "")).padEnd(6)}${String(count(n)).padEnd(9)}${n === current ? "Built-in Retina Display" : ""}`);
-    return `<span class="pr">~</span> planet query workspaces\n<span class="dim">NAME  WINDOWS  MONITOR</span>\n${rows.join("\n")}\n\n<span class="pr">~</span> planet config check\n~/.config/planets/planets.toml: <span class="ok">ok</span>\n\n<span class="pr">~</span> <i class="cur"></i>`;
-  };
-
-  const BODY = {
-    Terminal: () => `<pre class="term"></pre>`,
-    Safari: () => `<div class="bar-url"><span>‹ ›</span><div class="url">en.wikipedia.org/wiki/Saturn</div><span>⋯</span></div>
-      <div class="page"><article><h3>Saturn</h3><p class="sub">From Wikipedia, the free encyclopedia</p>
-      <p>Saturn is the sixth planet from the Sun and the second largest in the Solar System, after Jupiter. It is a gas giant, with an average radius about nine times that of Earth.</p>
-      <p>Its rings are made mostly of ice, with smaller amounts of rock and dust. Its largest moon is Titan.</p>
-      <p>Saturn is visible to the naked eye, and has been known since prehistoric times.</p></article>
-      <aside class="infobox"><div class="saturn"></div>Saturn and its rings</aside></div>`,
-    Notes: () => `<div class="notes"><div class="list"><div class="on"><b>Stargazing</b><span>Saturday</span></div><div><b>Groceries</b><span>Yesterday</span></div><div><b>Window ideas</b><span>Monday</span></div></div>
-      <div class="note"><h4>Stargazing</h4><ul><li class="done">Charge the camera</li><li class="done">Book the cabin</li><li>Pack the tripod</li><li>Check when Saturn rises</li><li>Hot chocolate</li></ul></div></div>`,
-    Xcode: () => `<div class="tabs"><span class="on">Dwindle.swift</span><span>Workspace.swift</span></div><pre class="code"><div><span class="k">public indirect enum</span> <span class="ty">DwindleNode</span>: <span class="ty">Equatable</span> {</div><div>    <span class="k">case</span> leaf(<span class="ty">WindowID</span>)</div><div>    <span class="k">case</span> split(axis: <span class="ty">Axis</span>?, ratio: <span class="ty">Double</span>,</div><div>               first: <span class="ty">DwindleNode</span>, second: <span class="ty">DwindleNode</span>)</div><div></div><div>    <span class="k">public var</span> leaves: [<span class="ty">WindowID</span>] {</div><div>        <span class="k">switch self</span> {</div><div>        <span class="k">case</span> .leaf(<span class="k">let</span> id): [id]</div><div>        <span class="k">case</span> .split(_, _, <span class="k">let</span> first, <span class="k">let</span> second):</div><div>            first.<span class="fn">leaves</span> + second.<span class="fn">leaves</span></div><div>        }</div><div>    }</div><div>}</div></pre>`,
-    Mail: () => `<div class="mail">${[
-      ["M", "#b58ad8", "Mira Okafor", "9:12", "Photos from the observatory", "The ones of the rings came out better than I hoped."],
-      ["J", "#4fe0c8", "Jonas Berg", "8:40", "Lunch on Thursday?", "There’s a new place by the station."],
-      ["A", "#ffcc33", "Ada Lindqvist", "Yesterday", "Re: the trip to La Palma", "Flights are booked for the 14th."],
-      ["S", "#8a8cff", "Night Sky Club", "Monday", "This month’s night sky", "Saturn is at its best after sunset."],
-      ["L", "#ff8a7a", "Leo", "Sunday", "Board games", "Bring the one with the spaceships."],
-    ].map(([i, c, n, t, s, p], k) => `<div class="row${k === 0 ? " on" : ""}"><span class="av" style="background:${c}">${i}</span><div class="tx"><div class="top"><b>${n}</b><span>${t}</span></div><div class="s">${s}</div><div class="p">${p}</div></div></div>`).join("")}</div>`,
-    Music: () => `<div class="music"><div class="art"><img src="planet-1024.webp" alt="" loading="lazy"><span>The Planets</span></div><div class="info"><h4>The Planets</h4><p class="by">Gustav Holst</p><ol>
-      <li>Mars<span>7:05</span></li><li>Venus<span>8:10</span></li><li>Mercury<span>4:02</span></li><li class="on">Jupiter<span>7:51</span></li><li>Saturn<span>9:22</span></li><li>Uranus<span>5:57</span></li><li>Neptune<span>7:47</span></li></ol></div></div>`,
-    Messages: () => `<div class="msgs"><span class="when">Today 9:30</span><p>Are you coming tonight?</p><p class="me">Yes! Bringing the telescope</p><p>Saturn should be up by ten</p><p class="me">🪐</p></div>`,
-    Finder: () => `<div class="finder"><aside><b>Favourites</b><div class="on">Home</div><div>Desktop</div><div>Documents</div><div>Downloads</div></aside><div class="grid">${["Desktop", "Documents", "Photos", "Projects", "Music"].map((n) => `<div class="f"><i></i>${n}</div>`).join("")}<div class="f doc"><i></i>planets.toml</div></div></div>`,
-  };
-
-  const insert = (t, target, id) => !t ? { id } : "id" in t ? (t.id === target ? { a: t, b: { id } } : t) : { a: insert(t.a, target, id), b: insert(t.b, target, id) };
-  const remove = (t, id) => {
-    if (!t || "id" in t) return t && t.id === id ? null : t;
-    const a = remove(t.a, id), b = remove(t.b, id);
-    return a && b ? { a, b } : a || b;
-  };
-  const layout = (t, r, out = {}) => {
-    if (!t) return out;
-    if ("id" in t) { out[t.id] = r; return out; }
-    const across = r.w >= r.h, half = ((across ? r.w : r.h) - GAP) / 2;
-    layout(t.a, across ? { ...r, w: half } : { ...r, h: half }, out);
-    layout(t.b, across ? { ...r, x: r.x + half + GAP, w: half } : { ...r, y: r.y + half + GAP, h: half }, out);
-    return out;
-  };
-  const frames = (n = current) => layout(trees[n], { x: GAP, y: GAP, w: W - 2 * GAP, h: H - 2 * GAP });
-  const nearest = (n, f) => {
-    let best = null, bestD = Infinity;
-    for (const [k, r] of Object.entries(frames(n))) {
-      const d = Math.hypot(r.x + r.w / 2 - f.x - f.w / 2, r.y + r.h / 2 - f.y - f.h / 2);
-      if (d < bestD) { bestD = d; best = +k; }
-    }
-    return best;
-  };
-
-  const add = (n, app) => {
-    const id = nextId++, el = document.createElement("div");
-    el.className = `win app-${app.toLowerCase()}`;
-    el.dataset.id = id;
-    el.innerHTML = `<div class="tb"><span class="tl"><i></i><i></i><i></i></span><span class="tt">${TITLE[app]}</span></div><div class="content">${BODY[app]()}</div>`;
-    desk.appendChild(el);
-    wins[id] = { app, el };
-    trees[n] = insert(trees[n], focus[n], id);
-    focus[n] = id;
-    return id;
-  };
-  const take = (n) => {
-    const id = focus[n], f = frames(n)[id];
-    trees[n] = remove(trees[n], id);
-    focus[n] = trees[n] ? nearest(n, f) : null;
-    return id;
-  };
-
-  const say = (text) => { status.textContent = text; };
-  const cmds = {
-    ws(n) { current = n; say(`Workspace ${n}`); return true; },
-    send(n) {
-      if (n === current || focus[current] == null) return;
-      const id = take(current);
-      trees[n] = insert(trees[n], focus[n], id);
-      focus[n] = id;
-      say(`Sent ${wins[id].app} to workspace ${n}`);
-    },
-    open() {
-      if (count(current) >= MAX) return say(`The demo stops at ${MAX} windows`);
-      say(`Opened ${wins[add(current, OPEN[nextOpen++ % OPEN.length])].app}`);
-    },
-    close() {
-      if (focus[current] == null) return;
-      const id = take(current);
-      say(`Closed ${wins[id].app}`);
-      wins[id].el.remove();
-      delete wins[id];
-    },
-    focus(dir) {
-      const all = frames(), f = all[focus[current]];
-      if (!f) return;
-      const horizontal = dir === "left" || dir === "right";
-      let best = null, bestScore = Infinity;
-      for (const [k, r] of Object.entries(all)) {
-        const ahead = { left: f.x - (r.x + r.w), right: r.x - (f.x + f.w), up: f.y - (r.y + r.h), down: r.y - (f.y + f.h) }[dir];
-        const overlap = horizontal ? Math.min(f.y + f.h, r.y + r.h) - Math.max(f.y, r.y) : Math.min(f.x + f.w, r.x + r.w) - Math.max(f.x, r.x);
-        if (ahead < 0 || overlap <= 0) continue;
-        const score = ahead * 10 + (horizontal ? Math.abs(r.y - f.y) : Math.abs(r.x - f.x));
-        if (score < bestScore) { bestScore = score; best = +k; }
-      }
-      if (best != null) { focus[current] = best; say(`Focused ${wins[best].app}`); }
-    },
-  };
-
-  const px = (r) => ({ left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
-  const render = () => {
-    const all = frames();
-    for (const [id, w] of Object.entries(wins)) {
-      const r = all[id];
-      w.el.hidden = !r;
-      if (r) Object.assign(w.el.style, px(r));
-      w.el.classList.toggle("focused", +id === focus[current]);
-      if (w.app === "Terminal" && r) w.el.querySelector(".term").innerHTML = termText();
-    }
-    const f = all[focus[current]];
-    $("appname").textContent = f ? wins[focus[current]].app : "Finder";
-    $("hint").hidden = !!f || intro.length > 0;
-    $("hintws").textContent = current;
-    $("strip").innerHTML = [1, 2, 3].map((n) => `<span class="${n === current ? "current" : trees[n] ? "" : "empty"}">${n}</span>`).join("");
-  };
-
-  add(2, "Xcode"); add(2, "Mail"); add(3, "Music");
-  const intro = ["Terminal", "Safari", "Notes"];
-  let timers = [];
-  const finishIntro = () => { timers.forEach(clearTimeout); timers = []; while (intro.length) add(1, intro.shift()); };
-  let seen = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  try { seen ||= !!sessionStorage.getItem("planets-intro"); } catch {}
-  if (seen) finishIntro();
-  else new IntersectionObserver(([entry], io) => {
-    if (!entry.isIntersecting) return;
-    io.disconnect();
-    try { sessionStorage.setItem("planets-intro", "1"); } catch {}
-    intro.forEach((_, i) => timers.push(setTimeout(() => { add(1, intro.shift()); if (!intro.length) timers = []; render(); }, 400 + i * 650)));
-  }, { threshold: 0.25 }).observe($("screen"));
-  render();
-
-  const run = (cmd) => {
-    finishIntro();
-    const [verb, arg] = cmd.split(":");
-    cmds[verb](arg && isNaN(arg) ? arg : +arg);
-    render();
-  };
-
-  document.querySelector(".keys").addEventListener("click", (e) => {
-    const b = e.target.closest("button[data-cmd]");
-    if (b) run(b.dataset.cmd);
-  });
-  desk.addEventListener("pointerdown", (e) => {
-    const w = e.target.closest(".win");
-    if (!w) return;
-    finishIntro();
-    focus[current] = +w.dataset.id;
-    render();
-  });
-
-  const KEYS = { KeyH: "focus:left", KeyJ: "focus:down", KeyK: "focus:up", KeyL: "focus:right" };
-  addEventListener("keydown", (e) => {
-    if (!e.altKey || e.metaKey || e.ctrlKey) return;
-    const digit = /^Digit([1-3])$/.exec(e.code)?.[1];
-    const cmd = digit ? (e.shiftKey ? "send:" : "ws:") + digit : e.shiftKey ? null : KEYS[e.code];
-    if (!cmd) return;
-    e.preventDefault();
-    run(cmd);
-    const b = document.querySelector(`.keys [data-cmd="${cmd}"]`);
-    if (b) { b.classList.add("down"); setTimeout(() => b.classList.remove("down"), 140); }
-  });
-
-  fetch("https://api.github.com/repos/levelorbit/Planets/releases/latest")
-    .then((r) => r.ok ? r.json() : Promise.reject())
-    .then((r) => {
-      const date = new Date(r.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-      $("version").innerHTML = `<a href="${r.html_url}" title="Released ${date}">Version ${r.tag_name.replace(/^v/, "")}</a>`;
-    })
-    .catch(() => {});
-
-  for (const code of document.querySelectorAll(".install code")) {
-    const edge = () => code.classList.toggle("cut", code.scrollLeft + code.clientWidth < code.scrollWidth - 1);
-    new ResizeObserver(edge).observe(code);
-    code.addEventListener("scroll", edge, { passive: true });
+function chime(index, velocity = 1) {
+  if (!window.AudioContext) return;
+  if (!audio) {
+    audio = new AudioContext();
+    output = audio.createGain();
+    const limiter = audio.createDynamicsCompressor();
+    limiter.threshold.value = -16;
+    limiter.knee.value = 11;
+    limiter.ratio.value = 4;
+    limiter.attack.value = .004;
+    limiter.release.value = .16;
+    output.connect(limiter).connect(audio.destination);
   }
+  if (audio.state !== "running") audio.resume();
+  const now = audio.currentTime;
+  const pitch = 440 * 2 ** ((notes[index] - 69) / 12);
+  const weight = velocity * [1.32, 1.18, 1.07, 1, .93, .86, .8, .74, .67][index];
+  const voices = [
+    [1, .126, .009, 2.25],
+    [1.003, .036, .027, 3.1],
+    [2.004, .046, .006, 1.04],
+    [3.012, .014, .004, .44],
+    [4.19, .008, .004, .132]
+  ];
+  for (const [ratio, volume, attack, tail] of voices) {
+    const tone = audio.createOscillator();
+    const level = audio.createGain();
+    const gain = volume * weight;
+    tone.frequency.value = pitch * ratio;
+    level.gain.setValueAtTime(0, now);
+    level.gain.linearRampToValueAtTime(gain, now + attack);
+    level.gain.exponentialRampToValueAtTime(gain * .26, now + tail * .105);
+    level.gain.exponentialRampToValueAtTime(.00001, now + tail);
+    tone.connect(level).connect(output);
+    tone.start(now);
+    tone.stop(now + tail);
+  }
+}
 
-  for (const b of document.querySelectorAll("[data-copy]")) {
-    b.addEventListener("click", async () => {
-      const code = $(b.dataset.copy);
-      try { await navigator.clipboard.writeText(code.textContent); b.textContent = "Copied"; }
-      catch { getSelection().selectAllChildren(code); b.textContent = "Press ⌘C"; }
-      setTimeout(() => { b.textContent = "Copy"; }, 1600);
+const releases = new Map();
+const holds = new Map();
+function lift(key) {
+  clearTimeout(releases.get(key));
+  const elapsed = performance.now() - Number(key.dataset.struck);
+  releases.set(key, setTimeout(() => {
+    if (![...holds.values()].includes(key)) key.classList.remove("down");
+    releases.delete(key);
+  }, Math.max(0, 108 - elapsed)));
+}
+
+function strike(key, source, velocity) {
+  if (!key) return;
+  if (source !== undefined) {
+    const previous = holds.get(source);
+    if (previous === key) return;
+    if (previous) lift(previous);
+    holds.set(source, key);
+  }
+  clearTimeout(releases.get(key));
+  key.dataset.struck = performance.now();
+  key.classList.add("down");
+  if (source === undefined) lift(key);
+  chime(keys.indexOf(key), velocity);
+}
+
+function release(source) {
+  const key = holds.get(source);
+  if (!key) return;
+  holds.delete(source);
+  lift(key);
+}
+
+const logo = document.querySelector(".logo");
+let tune;
+function stopTune() {
+  clearTimeout(tune);
+  tune = null;
+  logo.setAttribute("aria-label", logo.title = "Play a tune");
+}
+logo.onclick = () => {
+  if (tune) return stopTune();
+  logo.setAttribute("aria-label", logo.title = "Stop tune");
+  const melody = [
+    [1, 184, .88], [5, 143, .76], [6, 171, .83], [8, 306, .94],
+    [7, 146, .78], [5, 161, .74], [4, 358, .89],
+    [2, 187, .82], [3, 149, .67], [5, 162, .87], [7, 278, .95],
+    [6, 158, .85], [4, 190, .72], [3, 430, .96],
+    [1, 168, .77], [5, 151, .69], [8, 195, .75], [9, 612, .85]
+  ];
+  function step() {
+    if (!melody.length) return stopTune();
+    const [number, pause, velocity] = melody.shift();
+    strike(keys[number - 1], undefined, velocity);
+    tune = setTimeout(step, pause);
+  }
+  step();
+};
+
+for (const key of keys) {
+  key.onpointerdown = event => {
+    if (event.button !== 0) return;
+    stopTune();
+    key.setPointerCapture(event.pointerId);
+    strike(key, event.pointerId);
+  };
+  key.onpointermove = event => {
+    if (!holds.has(event.pointerId)) return;
+    const next = document.elementFromPoint(event.clientX, event.clientY)?.closest(".key");
+    if (next) strike(next, event.pointerId);
+  };
+  key.onlostpointercapture = key.onpointerup = key.onpointercancel = event => release(event.pointerId);
+  key.onclick = event => {
+    if (event.detail === 0) {
+      stopTune();
+      strike(key);
+    }
+  };
+}
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") stopTune();
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.repeat ||
+      event.isComposing) return;
+  if (/^[1-9]$/.test(event.key)) {
+    stopTune();
+    strike(keys[Number(event.key) - 1], event.code || event.key);
+  }
+});
+document.addEventListener("keyup", event => release(event.code || event.key));
+function quiet() {
+  stopTune();
+  for (const source of holds.keys()) release(source);
+}
+window.addEventListener("blur", quiet);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) quiet();
+});
+
+const home = document.querySelector("#home");
+const details = document.querySelector("#details");
+const separator = document.querySelector("#gutter");
+const toggle = document.querySelector("nav button");
+const title = document.querySelector("h1");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const wide = matchMedia("(min-width: 821px) and (min-height: 476px)");
+let opener;
+let active;
+let fraction = .48;
+let drag;
+const movements = new Map();
+
+function bounds() {
+  const width = home.parentElement.clientWidth - 40;
+  const min = Math.max(.27, 335 / width);
+  const max = Math.min(.72, 1 - 422 / width);
+  return {width, min, max};
+}
+
+function resizePane(requested) {
+  if (!wide.matches || !active) return;
+  const {width, min, max} = bounds();
+  fraction = Math.min(max, Math.max(min, requested));
+  document.body.style.setProperty("--left", Math.round(width * fraction) + "px");
+  separator.setAttribute("aria-valuemin", Math.round(min * 100));
+  separator.setAttribute("aria-valuemax", Math.round(max * 100));
+  separator.setAttribute("aria-valuenow", Math.round(fraction * 100));
+}
+
+separator.onpointerdown = event => {
+  if (event.button !== 0 || drag) return;
+  separator.setPointerCapture(event.pointerId);
+  drag = {x:event.clientX, start:fraction, id:event.pointerId};
+  document.body.classList.add("dragging");
+};
+separator.onpointermove = event => {
+  if (drag?.id === event.pointerId) resizePane(drag.start + (event.clientX - drag.x) / bounds().width);
+};
+separator.onlostpointercapture = () => {
+  drag = null;
+  document.body.classList.remove("dragging");
+};
+separator.ondblclick = () => resizePane(.48);
+separator.onkeydown = event => {
+  const positions = {ArrowLeft:fraction-.03, ArrowRight:fraction+.03, Home:0, End:1, Enter:.48};
+  if (!Object.hasOwn(positions,event.key)) return;
+  event.preventDefault();
+  resizePane(positions[event.key]);
+};
+window.addEventListener("resize", () => resizePane(fraction));
+
+function anchor(node) {
+  const rect = node.getBoundingClientRect();
+  const transform = getComputedStyle(node).transform;
+  const matrix = transform === "none" ? new DOMMatrix() : new DOMMatrix(transform);
+  return {x:rect.left+rect.width/2, y:rect.top+rect.height/2,
+    width:node.offsetWidth*Math.hypot(matrix.a,matrix.b),
+    angle:Math.atan2(matrix.b,matrix.a), dx:matrix.e, dy:matrix.f};
+}
+
+function play(node, frames, duration, delay = 0, easing = "cubic-bezier(.205,.83,.205,1)") {
+  movements.get(node)?.cancel();
+  const animation = node.animate(frames,{duration,delay,easing,fill:"backwards"});
+  movements.set(node, animation);
+  animation.onfinish = () => movements.delete(node);
+  return animation;
+}
+
+function reshape(previous, opening) {
+  const targets = keys.map(anchor);
+  const arc = wide.matches && innerWidth / innerHeight > .8 && innerHeight > 510;
+  const blend = (a,b,t) => a + t * (b - a);
+  const ease = t => t*t*(3-2*t);
+  keys.forEach((node,i) => {
+    const start = previous[i];
+    const end = targets[i];
+    const a = opening ? start : end;
+    const b = opening ? end : start;
+    const row = Math.floor(i/3) - 1;
+    const frames = Array.from({length:31}, (_,frame) => {
+      const t = opening ? frame/30 : 1-frame/30;
+      const q = ease(t);
+      const wave = Math.sin(Math.PI*q);
+      const sx = arc ? q : q + .23 * wave;
+      const sy = arc ? q : q - .08 * wave;
+      const dx = blend(a.x,b.x,sx)-end.x + end.dx;
+      const swing = arc ? row * a.width * .97 * wave : 0;
+      const dy = blend(a.y,b.y,sy) + swing - end.y + end.dy;
+      const size = blend(a.width,b.width,q);
+      const scale = (size - wave * (arc ? size*.44 : a.width*.4))/end.width;
+      const angle = blend(a.angle,b.angle,q);
+      return {transform:`translate(${dx}px,${dy}px) rotate(${angle}rad) scale(${scale})`};
     });
+    play(node,frames,opening?490:425,0,"cubic-bezier(.18,.52,.38,1)");
+  });
+}
+
+function arrange(panel) {
+  if (active === panel) return;
+  const changing = active && panel;
+  const animate = !reduced.matches;
+  const previous = animate && !changing ? keys.map(anchor) : null;
+  const oldRect = details.getBoundingClientRect();
+  for (const animation of movements.values()) animation.cancel();
+  movements.clear();
+  if (drag) {
+    separator.releasePointerCapture(drag.id);
+    drag = null;
+    document.body.classList.remove("dragging");
   }
-})();
+  quiet();
+  resetCopy();
+  active = panel;
+  details.removeAttribute("style");
+  details.inert = !active;
+  document.body.classList.toggle("split", !!active);
+  if (active) {
+    details.hidden = false;
+    for (const section of details.children) section.hidden = section !== active;
+  } else if (animate) {
+    const {left,top,width,height} = oldRect;
+    Object.assign(details.style, {position:"fixed",left:left+"px",top:top+"px",width:width+"px",height:height+"px"});
+    const exit = wide.matches ? "translateX(14%)" : "translateY(9%)";
+    const hide = play(details,[{opacity:1,transform:"none"},{opacity:0,transform:exit}],150,0,"cubic-bezier(.35,0,.72,.48)");
+    hide.effect.updateTiming({fill:"both"});
+    hide.onfinish = () => {
+      if (!active) details.hidden = true;
+      movements.delete(details);
+      hide.cancel();
+    };
+  } else details.hidden = true;
+  const guide = active?.id === "shortcuts";
+  toggle.textContent = guide ? "Install Planets" : "How it works";
+  toggle.dataset.open = guide ? "install" : "shortcuts";
+  resizePane(fraction);
+  if (active) {
+    details.scrollTop = 0;
+    active.querySelector("h2").focus({preventScroll:true});
+  } else opener?.focus({preventScroll:true});
+  if (!animate) return;
+  if (previous) {
+    reshape(previous, !!active);
+    for (const node of home.querySelectorAll("header, footer, h1, p, small, .action")) {
+      if (node.offsetWidth) play(node,[{opacity:0,transform:"translateY(5px)"},{opacity:1,transform:"translateY(0)"}],270,node===title ? 210 : 150);
+    }
+  }
+  if (active) {
+    const shift = changing ? "translateY(10px)" : wide.matches ? "translateX(12%)" : "translateY(9%)";
+    play(changing ? active : details,[{opacity:0,transform:shift},{opacity:1,transform:"none"}], changing?235:340,changing?0:175);
+  }
+}
+
+for (const button of document.querySelectorAll("[data-open]")) {
+  button.onclick = () => {
+    if (!active) opener = button;
+    arrange(document.getElementById(button.dataset.open));
+  };
+}
+for (const close of document.querySelectorAll(".close")) close.onclick = () => arrange(null);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && active) {
+    event.preventDefault();
+    arrange(null);
+  }
+});
+
+const copy = document.querySelector("#copy");
+const command = document.querySelector("code");
+const feedback = document.querySelector("#feedback");
+let reset;
+copy.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(command.textContent);
+    copy.classList.add("done");
+    copy.setAttribute("aria-label","Copied");
+    copy.querySelector("span").textContent = "Copied";
+    feedback.classList.add("visually-hidden");
+    feedback.textContent = "Command copied";
+  } catch {
+    resetCopy();
+    const range = document.createRange();
+    range.selectNodeContents(command);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    feedback.classList.remove("visually-hidden");
+    feedback.textContent = "Command selected. Use Copy to put it on your clipboard.";
+  }
+  clearTimeout(reset);
+  reset = setTimeout(resetCopy, 2400);
+};
+
+function resetCopy() {
+  clearTimeout(reset);
+  copy.classList.remove("done");
+  copy.setAttribute("aria-label","Copy command");
+  copy.querySelector("span").textContent = "Copy";
+  feedback.textContent = "";
+}
 </script>
 </body>
 </html>
