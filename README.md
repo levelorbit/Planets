@@ -1,114 +1,46 @@
+<a href="https://levelorbit.github.io/Planets/"><img src="site/k1.webp" width="26" alt="Play the nine planets"> <img src="site/k2.webp" width="26" alt=""> <img src="site/k3.webp" width="26" alt=""> <img src="site/k4.webp" width="26" alt=""> <img src="site/k5.webp" width="26" alt=""> <img src="site/k6.webp" width="26" alt=""> <img src="site/k7.webp" width="26" alt=""> <img src="site/k8.webp" width="26" alt=""> <img src="site/k9.webp" width="26" alt=""></a>
+
 # Planets
 
-Tiling window manager for macOS 26+ on Apple silicon.
+Planets is a tiling window manager for Mac. Open a window and the others resize to make room. Drag an edge to change the split, or drag one window’s title bar onto another to swap them.
 
 ## Install
+
+Requires Apple silicon and macOS 26 or later. Run this in Terminal.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/levelorbit/Planets/main/install.sh | sh
 ```
 
-Installs to `/Applications`, symlinks `planet` onto `PATH`, and launches in the menu bar. Requires Accessibility permission. Not notarized (curl avoids browser quarantine).
+Planets opens in the menu bar. When macOS asks, grant Accessibility access so Planets can move and resize windows.
 
-Checks for updates daily and restarts when idle for 60s, preserving layout. Set `auto_update = false` to disable. Re-run the install script to update manually.
+[View install script](install.sh) · [Build from source](docs/development.md)
 
-### From source
+## Try two workspaces
 
-Requires Xcode (`actool` compiles the app icon).
+Say you’re writing on workspace 1 and want Mail out of the way. With Mail focused, press **⌥⇧2**. Mail moves to workspace 2 and you stay on 1. Press **⌥2** to check your inbox and **⌥1** to get back to writing.
 
-```sh
-./scripts/build-app.sh
-cp -R build/Planets.app /Applications/
-ln -s /Applications/Planets.app/Contents/Helpers/planet /usr/local/bin/planet
-open -a Planets
-```
+Hold **Option** to navigate. Add **Shift** to move the focused window.
 
-Run `./scripts/make-signing-cert.sh` once to create a local certificate so Accessibility permissions persist across rebuilds.
+| Key | ⌥ Option | ⌥⇧ Option + Shift |
+| --- | --- | --- |
+| 1–9 | Go to workspace | Send window there |
+| H&nbsp;J&nbsp;K&nbsp;L | Focus left, down, up, right | Swap in that direction |
 
-## Use
+Press **⌥B** to open the menu. **Find Window** lists windows across workspaces, including hidden and minimized ones.
 
-- `⌥1–9`: switch workspace
-- `⌥⇧1–9`: move window to workspace
-- `⌥H J K L`: move focus
-- `⌥⇧H J K L`: swap windows
-- `⌥B`: open menu (lists all shortcuts)
+## Configure
 
-Choose **Find Window** in the menu to jump to a window by title. It includes hidden and minimised windows. **Other Windows** lists accessible windows outside the layout, including settings panels from menu bar apps. Selecting an off-screen panel brings it back onto a display.
+Choose **Open Config** from the menu. Planets reloads `~/.config/planets/planets.toml` when you save.
 
-Config: `~/.config/planets/planets.toml` (reloads on save). Run `planet config check` to validate and `planet help` for CLI commands.
-
-## Upgrading from 0.1.1
-
-Your existing config still loads. Planets no longer draws the focus glow or workspace overlay. Remove the old `[appearance]` section to clear the warning from `planet config check`.
-
-The default shortcuts now cover workspaces, focus, moving windows, and the menu. If your shortcut modifier already includes Shift (including Hyper and Meh), the number keys and H J K L navigate. Assign movement to separate keys in `[shortcuts]`, for example `"mod+f1" = "move-to-workspace 1"`.
-
-<details>
-<summary>Restore shortcuts from 0.1.1</summary>
-
-Copy the bindings you want into your existing `[keys]` or `[shortcuts]` section, or add the section below. Skip any chord you already use. If your modifier includes Shift, choose a different key for each shifted variant.
+To open new Mail windows on workspace 2, add this at the end of the file.
 
 ```toml
-[shortcuts]
-"mod+tab" = "workspace back"
-"mod+leftbracket" = "workspace prev"
-"mod+rightbracket" = "workspace next"
-"mod+f" = "zoom toggle"
-"mod+shift+space" = "float toggle"
-"mod+t" = "toggle-split"
-"mod+minus" = "resize width -60"
-"mod+equal" = "resize width +60"
-"mod+shift+minus" = "resize height -60"
-"mod+shift+equal" = "resize height +60"
-"mod+0" = "balance"
-"mod+comma" = "focus-monitor prev"
-"mod+period" = "focus-monitor next"
-"mod+shift+comma" = "move-to-monitor prev"
-"mod+shift+period" = "move-to-monitor next"
-"mod+shift+q" = "close"
-"mod+shift+m" = "restore"
-"mod+shift+c" = "reload"
-"mod+x" = "scratchpad toggle"
-"mod+shift+x" = "move-to-scratchpad"
+[[app]]
+name = "Mail"
+workspace = "2"
 ```
 
-</details>
+Run `planet config check` to validate your changes or `planet help` to list all commands.
 
-## Planets Lab
-
-Run `./scripts/lab.sh` to open three test windows and a control panel. The Lab runs the Planets layout engine and Accessibility observer on its own windows. It leaves your running copy of Planets, saved layout, and keyboard shortcuts alone. No VM or screen recording permission is needed.
-
-Drag a window edge to resize the split, or drag its title bar to swap tiles. Use ⌘1 and ⌘2 to switch workspaces, ⌘L for the panel, ⌘R to run checks, and ⌘Q to quit. ⌘F adds a round trip through a real full-screen Space. Launch the Lab on a regular desktop for this test so macOS returns both tiles to the same Space.
-
-For a pass/fail report in the terminal, run one of these commands in a logged-in desktop session.
-
-```sh
-./scripts/lab.sh --check
-./scripts/lab.sh --check --full-screen
-```
-
-The checks measure how closely the other tile follows a continuous drag, time full-screen navigation in both directions, and sample window bounds and stacking order during switches. They can detect gaps and mixed layouts. Use the VM suites for pixel-level flicker checks, global shortcuts, and interactions between different apps.
-
-### Check instant switching
-
-On a single display, Planets uses macOS gesture events to switch between existing full-screen Spaces. Other display configurations and unsupported systems use normal macOS navigation. Entering or exiting full screen with the green button still uses the app’s own animation.
-
-The standalone Lab uses normal navigation. For the fast path, run the following diagnostic with a copy of Planets that already has Accessibility access. Start on one display with a single desktop and no full-screen apps.
-
-```sh
-/Applications/Planets.app/Contents/MacOS/Planets --check-spaces
-```
-
-This opens two test windows, creates one temporary full-screen Space, then switches between them and measures how quickly each window gets keyboard focus. Both must take less than 100 ms to pass. The diagnostic exits without starting a second window manager. Use `planet query performance` for Space timings during normal use.
-
-## Recovery
-
-Hidden workspace windows park off-screen and restore on quit.
-
-- **Crash**: auto-restarts and restores layout (disabled if it crashes within 15s of launch. Reopen and choose **Quit Planets** to restore windows).
-- **Accessibility revoked**: pauses until re-enabled, then resumes automatically.
-- **Force quit**: reopen Planets, then choose **Quit Planets** from the menu.
-
-## License
-
-[MIT](LICENSE).
+[Updates and recovery](docs/guide.md) · [Upgrading from 0.1.1](docs/guide.md#upgrading-from-011) · [Planets Lab](docs/development.md#planets-lab) · [MIT license](LICENSE)

@@ -1,0 +1,50 @@
+# Updates and recovery
+
+The [installer](../install.sh) downloads the latest release, checks its code signature, and opens Planets. It uses `/Applications` or `~/Applications` and links `planet` into a writable directory on your `PATH` when it can. Release builds are signed but haven’t been notarized by Apple.
+
+Planets checks for updates daily. When an update is ready, Planets waits for a minute of inactivity, then restarts with your layout intact. To update manually, set `auto_update = false` near the top of your config and run the installer again when you want to update.
+
+## If a window goes missing
+
+Press **⌥B** and choose **Find Window**. Look under **Other Windows** for panels outside the layout, including settings windows from menu bar apps. Selecting an off-screen panel brings it back into view.
+
+Planets keeps windows from inactive workspaces off-screen. If you force quit Planets, reopen it and choose **Quit Planets** from the menu to bring them back.
+
+After a crash, Planets restarts and restores your layout unless it crashed within 15 seconds of launch. If macOS revokes Accessibility access, Planets pauses until you grant it again.
+
+## Upgrading from 0.1.1
+
+Your existing config still loads. Planets no longer draws the focus glow or workspace overlay. Remove the old `[appearance]` section to clear the warning from `planet config check`.
+
+The default shortcuts now cover workspaces, focus, moving windows, and the menu. If your shortcut modifier already includes Shift (including Hyper and Meh), the number keys and H J K L navigate. Assign movement to separate keys in `[shortcuts]`, for example `"mod+f1" = "move-to-workspace 1"`.
+
+<details>
+<summary>Restore shortcuts from 0.1.1</summary>
+
+Copy the bindings you want into your existing `[keys]` or `[shortcuts]` section, or add the section below. Skip any chord you already use. If your modifier includes Shift, choose a different key for each shifted variant.
+
+```toml
+[shortcuts]
+"mod+tab" = "workspace back"
+"mod+leftbracket" = "workspace prev"
+"mod+rightbracket" = "workspace next"
+"mod+f" = "zoom toggle"
+"mod+shift+space" = "float toggle"
+"mod+t" = "toggle-split"
+"mod+minus" = "resize width -60"
+"mod+equal" = "resize width +60"
+"mod+shift+minus" = "resize height -60"
+"mod+shift+equal" = "resize height +60"
+"mod+0" = "balance"
+"mod+comma" = "focus-monitor prev"
+"mod+period" = "focus-monitor next"
+"mod+shift+comma" = "move-to-monitor prev"
+"mod+shift+period" = "move-to-monitor next"
+"mod+shift+q" = "close"
+"mod+shift+m" = "restore"
+"mod+shift+c" = "reload"
+"mod+x" = "scratchpad toggle"
+"mod+shift+x" = "move-to-scratchpad"
+```
+
+</details>
