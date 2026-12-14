@@ -31,6 +31,7 @@ final class WindowManager {
     private var parked: Set<WindowID> = []
     private var pendingParks: [WindowID: FrameOp] = [:]
     private var handoff: Task<Void, Never>?
+    private var arrivals: WorkspaceHandoff?
     private var focusOnArrival: String?
     private var ignored: Set<WindowID> = []
     private var remembered: [WindowID: String] = [:]
@@ -188,6 +189,7 @@ final class WindowManager {
         focusOnArrival = nil
         handoff?.cancel()
         handoff = nil
+        arrivals = nil
         pendingParks.removeAll()
         let group = DispatchGroup()
         var batches: [pid_t: [FrameOp]] = [:]
@@ -431,7 +433,7 @@ final class WindowManager {
     private func handle(_ event: AppEvent, pid: pid_t) {
         guard let observer = observers[pid] else { return }
         switch event {
-        case .discovered(let snapshots):
+        case .discovered(let snapshots, let checking):
             guard !Self.screenLocked else { return }
             let scan = windowScan()
             let onScreen = scan.onScreen
@@ -454,9 +456,14 @@ final class WindowManager {
             let waking = wokeAt.map { ContinuousClock.now - $0 < .seconds(Self.wakeGrace) } ?? false
             let unseen = waking || spaceSettling || desktopOutOfSight(onScreen: onScreen)
             let listed = Set(snapshots.map(\.id))
+            let absent = checking.keys.filter { id in
+                !unseen && world.windows[id]?.pid == pid && passOf[id] == checking[id]
+                    && WorkspaceHandoff.absent(id, listed: listed, onScreen: onScreen, parked: parked,
+                                               space: Spaces.space(of: id), activeSpace: planets_active_space())
+            }
             let leaving = world.windows.values.filter { window in
                 guard window.pid == pid, !present.contains(window.id) else { return false }
-                if listed.contains(window.id) { return true }
+                if listed.contains(window.id) || absent.contains(window.id) { return true }
                 return !unseen && Spaces.space(of: window.id) == nil
             }.map(\.id)
             if !leaving.isEmpty {
@@ -466,7 +473,7 @@ final class WindowManager {
             for id in leaving where !minimized.contains(id) {
                 let fullScreen = snapshots.first { $0.id == id }?.isFullScreen == true
                 if fullScreen { noteFullScreen(id) }
-                else if listed.contains(id) || unseen { remember(id) }
+                else if listed.contains(id) || unseen || absent.contains(id) { remember(id) }
                 else { forgetPlace(id) }
             }
             putAway(minimized, reason: .minimized, refocus: false)
@@ -856,6 +863,8 @@ final class WindowManager {
             passOf[id] = nil
             reportedAt[id] = nil
             parked.remove(id)
+            escapeCounts[id] = nil
+            reparkCounts[id] = nil
             pendingParks[id] = nil
             if adjusting == id { endUserGesture() }
             ignored.remove(id)
@@ -1105,7 +1114,7 @@ final class WindowManager {
         reconcile(label: "repark")
     }
 
-    private func scheduleParkingCheck(after delay: Double = 0.15) {
+    private func scheduleParkingCheck(after delay: Double) {
         parkingCheck?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.checkParking() }
@@ -1125,17 +1134,12 @@ final class WindowManager {
         }
         for id in parked where !escaped.contains(id) { escapeCounts[id] = nil }
         guard !escaped.isEmpty else { return }
-        var attempt = 0
         for id in escaped {
-            let count = (escapeCounts[id] ?? 0) + 1
-            escapeCounts[id] = count
-            attempt = max(attempt, count)
+            escapeCounts[id, default: 0] += 1
             parked.remove(id)
         }
         log.info("re-parking \(escaped.count, privacy: .public) window(s) that came back into view")
         reconcile(label: "repark")
-        let delays: [Double] = [0.3, 1, 3, 6]
-        scheduleParkingCheck(after: delays[min(attempt - 1, delays.count - 1)])
     }
 
     static func windowBounds(_ ids: Set<WindowID>) -> [WindowID: CGRect] {
@@ -1364,6 +1368,7 @@ final class WindowManager {
                 appliedAt[id] = start
                 pendingParks[id] = nil
                 parked.remove(id)
+                escapeCounts[id] = nil
                 passOf[id] = pass
             case .hidden:
                 guard !parked.contains(id) else { continue }
@@ -1388,41 +1393,56 @@ final class WindowManager {
             self?.performance.record(label: label, windows: total, apps: apps, duration: ContinuousClock.now - start)
         }
         let hiding = !pendingParks.isEmpty
+        var applied = false
         apply(shows) { [weak self] in
+            applied = true
             if label != "live" { self?.confirmSilentFrames(incoming, pass: pass) }
             if !hiding { finished() }
         }
         handoff?.cancel()
         handoff = nil
         if hiding {
-            let targets = lastApplied.filter { id, _ in
-                guard case .frame = placements[id] else { return false }
-                return adjusting != id && dragging?.id != id
-            }
+            var arrival = WorkspaceHandoff(previous: arrivals, incoming: incoming, placed: lastApplied)
+            arrivals = arrival
             handoff = Task { [weak self] in
                 guard let self else { return }
                 while !Task.isCancelled, ContinuousClock.now - start < .milliseconds(350) {
-                    let ready = targets.allSatisfy { id, target in
+                    let ready = arrival.ready(elapsed: .now - start, applied: applied, bounds: { id in
                         var actual = CGRect.zero
-                        return self.lastApplied[id] != target || (planets_window_bounds(id, &actual) && actual.isClose(to: target))
-                    }
+                        return planets_window_bounds(id, &actual) ? actual : nil
+                    }, visible: Self.windowBounds)
                     if ready { break }
                     try? await Task.sleep(for: .milliseconds(4))
                 }
                 guard !Task.isCancelled else { return }
+                trace("pass \(pass) \(label): hiding \(self.pendingParks.count) after \(PerformanceLog.milliseconds(.now - start)) ms")
+                self.arrivals = nil
+                let missing = self.passOf.filter { arrival.missing.contains($0.key) }
                 let parks = Dictionary(grouping: self.pendingParks.values) { self.world.windows[$0.id]?.pid ?? 0 }
                 self.pendingParks.removeAll()
                 self.handoff = nil
                 self.apply(parks) {
                     self.finishSwitch()
-                    self.scheduleParkingCheck()
+                    let failures = parks.values.joined().map { self.escapeCounts[$0.id] ?? 0 }.min() ?? 0
+                    self.scheduleParkingCheck(after: WorkspaceHandoff.parkingDelay(after: failures))
                     finished()
+                    self.recheckMissingWindows(missing)
                 }
             }
         } else {
+            arrivals = nil
             finishSwitch()
         }
         notify(.frames)
+    }
+
+    private func recheckMissingWindows(_ missing: [WindowID: Int]) {
+        var checks: [pid_t: [WindowID: Int]] = [:]
+        for (id, pass) in missing where passOf[id] == pass {
+            guard let pid = world.windows[id]?.pid else { continue }
+            checks[pid, default: [:]][id] = pass
+        }
+        for (pid, windows) in checks { observers[pid]?.rescan(checking: windows) }
     }
 
     private func apply(_ batches: [pid_t: [FrameOp]], done: @escaping @MainActor () -> Void) {

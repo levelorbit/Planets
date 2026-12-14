@@ -5,7 +5,7 @@ import PlanetsPrivate
 import Synchronization
 
 enum AppEvent: Sendable {
-    case discovered([WindowSnapshot])
+    case discovered([WindowSnapshot], checking: [WindowID: Int])
     case created(WindowSnapshot)
     case destroyed(WindowID)
     case focused(WindowID?)
@@ -123,14 +123,14 @@ final class AppObserver: @unchecked Sendable {
         thread.perform { [self] in liveTiles = tiles }
     }
 
-    func rescan() {
+    func rescan(checking: [WindowID: Int] = [:]) {
         thread.perform { [self] in
             guard observer != nil else { return }
-            scan()
+            scan(checking: checking)
         }
     }
 
-    private func scan() {
+    private func scan(checking: [WindowID: Int] = [:]) {
         let start = ContinuousClock.now
         defer { trace("ax \(appName): scan took \(Self.milliseconds(since: start))") }
         var snapshots: [WindowSnapshot] = []
@@ -146,7 +146,7 @@ final class AppObserver: @unchecked Sendable {
             if Spaces.space(of: id) != nil { continue }
             untrack(id)
         }
-        send(.discovered(snapshots))
+        send(.discovered(snapshots, checking: checking))
         readEnhancedUI()
     }
 
