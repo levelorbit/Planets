@@ -183,13 +183,15 @@ struct Dashboard: View {
                 Text("Drag a shared edge to resize or drag a title bar to swap tiles. Use ⌘1 and ⌘2 to switch workspaces.")
                 Text("⌘R runs the checks. ⌘F also enters a temporary full-screen Space.").foregroundStyle(.secondary)
             } else {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(lab.results) { result in
-                        HStack {
-                            Image(systemName: result.passed ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(result.passed ? Color.green : .red)
-                            Text(result.name).monospacedDigit()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(lab.results) { result in
+                            HStack {
+                                Image(systemName: result.passed ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(result.passed ? Color.green : .red)
+                                Text(result.name).monospacedDigit()
+                            }
                         }
-                    }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             Spacer(minLength: 0)

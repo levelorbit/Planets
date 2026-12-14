@@ -151,7 +151,64 @@ extension Lab {
                 zip(pair, original).allSatisfy { bounds($0).isClose(to: $1) }
         }
         check("Recover minimised tile", found && restored)
-        guard fullScreen, restored else { return }
+        guard restored else { return }
+        detail = "Checking tab drags"
+        enum Drop { case transfer, tabGroup, detach }
+        let originalOrder = manager.world.focusedWorkspace?.tiled ?? []
+        for drop in [Drop.transfer, .tabGroup, .detach] {
+            let tile = bounds(second)
+            let target = bounds(first)
+            let preview = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 240),
+                                   styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+            preview.title = "Dragged tab"
+            preview.isReleasedWhenClosed = false
+            preview.animationBehavior = .none
+            preview.setFrameOrigin(Displays.toAppKit(tile).origin)
+            let source = CGPoint(x: tile.midX, y: tile.minY + 25)
+            let destination = CGPoint(x: target.midX, y: target.minY + 25)
+            manager.pointerDown(at: source)
+            manager.pointerMoved(to: destination)
+            preview.makeKeyAndOrderFront(nil)
+            let id = WindowID(preview.windowNumber)
+            let initial = preview.frame
+            let disturbed = await wait(0.3) {
+                self.manager.world.windows[id] != nil || !preview.frame.isClose(to: initial)
+                    || !bounds(first).isClose(to: target) || !bounds(second).isClose(to: tile)
+            }
+            trace("drag preview \(id) managed \(manager.world.windows[id] != nil) during drag, moved \(preview.frame != initial)")
+            manager.pointerUp(at: destination)
+            if drop == .detach {
+                let tiled = await wait { self.manager.world.focusedWorkspace?.tiled.contains(id) == true }
+                check("Detached tab tiles after release", !disturbed && tiled)
+                preview.close()
+            } else {
+                try? await Task.sleep(for: .milliseconds(40))
+                let tiledEarly = manager.world.windows[id] != nil
+                if drop == .tabGroup {
+                    windows[0].addTabbedWindow(preview, ordered: .above)
+                    preview.makeKeyAndOrderFront(nil)
+                    let expected = originalOrder.map { $0 == first ? id : $0 }
+                    let grouped = await wait {
+                        self.manager.world.focusedWorkspace?.tiled == expected &&
+                            self.windows[0].tabbedWindows?.count == 2 &&
+                            bounds(id).isClose(to: target) && bounds(second).isClose(to: tile)
+                    }
+                    check("AppKit tab inherits destination tile", !disturbed && !tiledEarly && grouped)
+                }
+                preview.close()
+                windows[0].makeKeyAndOrderFront(nil)
+                try? await Task.sleep(for: .milliseconds(200))
+                if drop == .transfer {
+                    check("Tab transfer keeps both tiles still", !disturbed && !tiledEarly && manager.world.windows[id] == nil)
+                }
+            }
+            let back = await wait {
+                self.manager.world.windows.count == 3 && self.manager.world.focusedWorkspace?.tiled == originalOrder &&
+                    bounds(first).isClose(to: target) && bounds(second).isClose(to: tile)
+            }
+            if !back { return check("Restore tiles after tab drag", false) }
+        }
+        guard fullScreen else { return }
         detail = "Checking full screen"
         manager.activate(first)
         guard await wait(until: { self.windows[0].isKeyWindow }) else { return check("Select first tile", false) }

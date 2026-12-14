@@ -4,7 +4,7 @@ import os
 import PlanetsCore
 import PlanetsPrivate
 
-// SAFETY: Snapshot and lastCycle are guarded by state lock; drag and consumedKeys are confined to the tap thread.
+// SAFETY: Snapshot and lastCycle are guarded by state lock. Drag state and consumedKeys are confined to the tap thread.
 final class InputTap: @unchecked Sendable {
     enum Event: Sendable {
         case command(Command)
@@ -41,6 +41,7 @@ final class InputTap: @unchecked Sendable {
     private let deliver: @Sendable (Event) -> Void
     private var consumedKeys = Set<CGKeyCode>()
     private var drag: (id: WindowID, start: CGPoint)?
+    private var nativePress: CGPoint?
     // SAFETY: Accessed only under state.withLock.
     private nonisolated(unsafe) var lastCycle: ContinuousClock.Instant?
 
@@ -142,6 +143,7 @@ final class InputTap: @unchecked Sendable {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             consumedKeys.removeAll()
+            nativePress = nil
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
         case .keyDown, .keyUp:
@@ -178,6 +180,7 @@ final class InputTap: @unchecked Sendable {
             deliver(.command(command))
             return nil
         case .leftMouseDown:
+            nativePress = nil
             if let stale = drag {
                 drag = nil
                 deliver(.dragEnded(stale.id, event.location))
@@ -185,6 +188,7 @@ final class InputTap: @unchecked Sendable {
             let snapshot = state.withLock { ($0.enabled, $0.dragModifiers, $0.windows) }
             guard snapshot.0 else { return Unmanaged.passUnretained(event) }
             guard !snapshot.1.isEmpty, event.flags.intersection(Self.relevantFlags) == snapshot.1 else {
+                nativePress = event.location
                 deliver(.pointerDown(event.location))
                 return Unmanaged.passUnretained(event)
             }
@@ -195,12 +199,19 @@ final class InputTap: @unchecked Sendable {
             return nil
         case .leftMouseDragged:
             guard let drag else {
-                if state.withLock({ $0.followPointer }) { deliver(.pointerMoved(event.location)) }
+                let point = event.location
+                if let start = nativePress, hypot(point.x - start.x, point.y - start.y) >= 3 {
+                    nativePress = nil
+                    deliver(.pointerMoved(point))
+                } else if state.withLock({ $0.followPointer }) {
+                    deliver(.pointerMoved(point))
+                }
                 return Unmanaged.passUnretained(event)
             }
             deliver(.dragMoved(drag.id, event.location))
             return nil
         case .leftMouseUp:
+            nativePress = nil
             guard let drag else {
                 deliver(.pointerUp(event.location))
                 return Unmanaged.passUnretained(event)

@@ -93,6 +93,9 @@ final class WindowManager {
     private var dragInFlight = false
     private var dragPending: CGPoint?
     private var press: CGPoint?
+    private var nativeDrag: (from: CGPoint, released: ContinuousClock.Instant?)?
+    private static let dropDelay: Duration = .milliseconds(120)
+    private var deferredWindows: [WindowID: (pid: pid_t, task: Task<Void, Never>)] = [:]
     private var gestureWatch: Timer?
     var onFollowPointer: ((Bool) -> Void)?
     private var capCandidates: [WindowID: CGSize] = [:]
@@ -191,6 +194,10 @@ final class WindowManager {
         handoff = nil
         arrivals = nil
         pendingParks.removeAll()
+        press = nil
+        nativeDrag = nil
+        for pending in deferredWindows.values { pending.task.cancel() }
+        deferredWindows.removeAll()
         let group = DispatchGroup()
         var batches: [pid_t: [FrameOp]] = [:]
         let monitor = world.monitor(world.focusedMonitor) ?? world.monitors.first
@@ -273,6 +280,10 @@ final class WindowManager {
     }
 
     private func forget(pid: pid_t, refocus: Bool = true) {
+        for (id, pending) in deferredWindows where pending.pid == pid {
+            pending.task.cancel()
+            deferredWindows[id] = nil
+        }
         guard let observer = observers.removeValue(forKey: pid) else { return }
         observer.stop()
         for (id, entry) in fullScreenWindows where entry.pid == pid { forgetFullScreen(id) }
@@ -490,6 +501,7 @@ final class WindowManager {
                 notify(.workspaces)
             }
             for snapshot in usable {
+                if deferDuringDrag(snapshot.id, pid: pid) { continue }
                 if world.windows[snapshot.id] == nil, let sibling = tabSibling(of: snapshot, pid: pid), !onScreen.contains(sibling) {
                     adoptTab(snapshot, replacing: sibling, from: observer, focusing: false)
                     continue
@@ -502,6 +514,7 @@ final class WindowManager {
         case .created(let snapshot):
             handleCreated(snapshot, from: observer)
         case .destroyed(let id):
+            deferredWindows.removeValue(forKey: id)?.task.cancel()
             offscreen[id] = nil
             backgroundTabs.remove(id)
             forgetFullScreen(id)
@@ -536,6 +549,7 @@ final class WindowManager {
             noteFullScreen(id)
             removeWindows([id], refocus: false)
         case .restored(let snapshot):
+            if deferDuringDrag(snapshot.id, pid: pid) { return }
             let fromDock = awayWindows[snapshot.id]?.reason == .minimized
             let asked = restoring?.id == snapshot.id
             consider(snapshot, from: observer)
@@ -556,6 +570,7 @@ final class WindowManager {
     }
 
     private func handleCreated(_ snapshot: WindowSnapshot, from observer: AppObserver, retry: Bool = true, attempt: Int = 0) {
+        if snapshot.kind != .ignore, deferDuringDrag(snapshot.id, pid: observer.pid) { return }
         if world.windows[snapshot.id] == nil, snapshot.kind != .ignore, let sibling = tabSibling(of: snapshot, pid: observer.pid) {
             let onScreen = Self.onScreenWindowIDs()
             if onScreen.contains(snapshot.id) && !onScreen.contains(sibling) {
@@ -1202,8 +1217,41 @@ final class WindowManager {
         world.dropWindow(id, at: drop)
     }
 
+    private func deferDuringDrag(_ id: WindowID, pid: pid_t) -> Bool {
+        guard world.windows[id] == nil, awayWindows[id] == nil, !ignored.contains(id) else { return false }
+        if deferredWindows[id] != nil { return true }
+        guard let nativeDrag else { return false }
+        if let released = nativeDrag.released, ContinuousClock.now - released >= Self.dropDelay { return false }
+        guard visibleFrames.contains(where: { window, frame in
+            world.windows[window]?.pid == pid && frame.contains(nativeDrag.from)
+        }) else { return false }
+        scheduleDropCheck(id, pid: pid)
+        return true
+    }
+
+    private func scheduleDropCheck(_ id: WindowID, pid: pid_t) {
+        deferredWindows[id]?.task.cancel()
+        let delay = nativeDrag?.released.map { $0 + Self.dropDelay - .now } ?? .milliseconds(500)
+        let task = Task { [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            if let drag = self.nativeDrag, drag.released == nil {
+                if NSEvent.pressedMouseButtons & 1 == 0 {
+                    self.pointerUp(at: Displays.toGlobal(NSEvent.mouseLocation))
+                } else {
+                    self.scheduleDropCheck(id, pid: pid)
+                }
+                return
+            }
+            self.deferredWindows[id] = nil
+            self.observers[pid]?.reportWindow(id)
+        }
+        deferredWindows[id] = (pid, task)
+    }
+
     func pointerDown(at point: CGPoint) {
-        if adjusting != nil { pointerUp(at: point) }
+        if press != nil || adjusting != nil { pointerUp(at: point) }
+        nativeDrag = nil
         press = point
     }
 
@@ -1245,7 +1293,10 @@ final class WindowManager {
     }
 
     func pointerMoved(to point: CGPoint) {
-        guard let id = adjusting else { return }
+        guard let id = adjusting else {
+            if let press { nativeDrag = (press, nil) }
+            return
+        }
         if resize == nil {
             followMove(id, pointer: point)
         } else if let press, let frame = resize?.frame(from: press, to: point) {
@@ -1257,6 +1308,10 @@ final class WindowManager {
     }
 
     func pointerUp(at point: CGPoint) {
+        if let nativeDrag, nativeDrag.released == nil {
+            self.nativeDrag = (nativeDrag.from, .now)
+            for (id, pending) in deferredWindows { scheduleDropCheck(id, pid: pending.pid) }
+        }
         press = nil
         guard let id = adjusting else { return }
         var frame = CGRect.zero
@@ -1286,7 +1341,8 @@ final class WindowManager {
     }
 
     func dragBegan(_ id: WindowID, at point: CGPoint) {
-        press = nil
+        if press != nil { pointerUp(at: point) }
+        nativeDrag = nil
         guard let window = world.windows[id] else { return }
         let frame = lastApplied[id] ?? window.frame
         dragging = (id, point, frame.origin)
