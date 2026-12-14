@@ -47,6 +47,33 @@ struct SetupCheck: Identifiable, Equatable, Codable {
             place: trusted ? nil : "Privacy & Security"
         ))
 
+        checks += recommendations()
+
+        if Spaces.Shortcut(rightward: false) == nil || Spaces.Shortcut(rightward: true) == nil {
+            checks.append(SetupCheck(
+                id: "space-shortcuts",
+                title: "Turn on the Space shortcuts",
+                detail: "Under Keyboard Shortcuts › Mission Control, enable “Move left a space” and “Move right a space”. Planets uses them when macOS can’t switch directly to a window.",
+                status: .optional,
+                settingsURL: keyboard,
+                place: "Keyboard"
+            ))
+        }
+
+        if (preference("AppleWindowTabbingMode", "NSGlobalDomain") as? String) == "always" {
+            checks.append(SetupCheck(
+                id: "tabs",
+                title: "New windows open as tabs",
+                detail: "That’s fine: a tab group keeps one tile, and the tab in front holds it.",
+                status: .good,
+                settingsURL: nil
+            ))
+        }
+        return checks.sorted { $0.status < $1.status }
+    }
+
+    static func recommendations() -> [SetupCheck] {
+        var checks: [SetupCheck] = []
         if bool("GloballyEnabled", "com.apple.WindowManager", default: false) {
             checks.append(SetupCheck(
                 id: "stage-manager",
@@ -80,27 +107,7 @@ struct SetupCheck: Identifiable, Equatable, Codable {
             ))
         }
 
-        if Spaces.Shortcut(rightward: false) == nil || Spaces.Shortcut(rightward: true) == nil {
-            checks.append(SetupCheck(
-                id: "space-shortcuts",
-                title: "Turn on the Space shortcuts",
-                detail: "Under Keyboard Shortcuts › Mission Control, enable “Move left a space” and “Move right a space”. Planets uses them when macOS can’t switch directly to a window.",
-                status: .optional,
-                settingsURL: keyboard,
-                place: "Keyboard"
-            ))
-        }
-
-        if (preference("AppleWindowTabbingMode", "NSGlobalDomain") as? String) == "always" {
-            checks.append(SetupCheck(
-                id: "tabs",
-                title: "New windows open as tabs",
-                detail: "That’s fine: a tab group keeps one tile, and the tab in front holds it.",
-                status: .good,
-                settingsURL: nil
-            ))
-        }
-        return checks.sorted { $0.status < $1.status }
+        return checks
     }
 
     private static func spaceCounts() -> [Int] {

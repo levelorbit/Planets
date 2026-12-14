@@ -42,6 +42,7 @@ final class InputTap: @unchecked Sendable {
     private var consumedKeys = Set<CGKeyCode>()
     private var drag: (id: WindowID, start: CGPoint)?
     private var nativePress: CGPoint?
+    private var menuPress = false
     // SAFETY: Accessed only under state.withLock.
     private nonisolated(unsafe) var lastCycle: ContinuousClock.Instant?
 
@@ -144,6 +145,7 @@ final class InputTap: @unchecked Sendable {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             consumedKeys.removeAll()
             nativePress = nil
+            menuPress = false
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
         case .keyDown, .keyUp:
@@ -185,6 +187,8 @@ final class InputTap: @unchecked Sendable {
                 drag = nil
                 deliver(.dragEnded(stale.id, event.location))
             }
+            menuPress = StatusItemController.isTrackingMenu
+            if menuPress { return Unmanaged.passUnretained(event) }
             let snapshot = state.withLock { ($0.enabled, $0.dragModifiers, $0.windows) }
             guard snapshot.0 else { return Unmanaged.passUnretained(event) }
             guard !snapshot.1.isEmpty, event.flags.intersection(Self.relevantFlags) == snapshot.1 else {
@@ -198,6 +202,7 @@ final class InputTap: @unchecked Sendable {
             deliver(.dragBegan(hit.0, point))
             return nil
         case .leftMouseDragged:
+            if menuPress { return Unmanaged.passUnretained(event) }
             guard let drag else {
                 let point = event.location
                 if let start = nativePress, hypot(point.x - start.x, point.y - start.y) >= 3 {
@@ -211,6 +216,10 @@ final class InputTap: @unchecked Sendable {
             deliver(.dragMoved(drag.id, event.location))
             return nil
         case .leftMouseUp:
+            if menuPress {
+                menuPress = false
+                return Unmanaged.passUnretained(event)
+            }
             nativePress = nil
             guard let drag else {
                 deliver(.pointerUp(event.location))

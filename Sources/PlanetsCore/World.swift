@@ -49,6 +49,43 @@ public struct ManagedWindow: Equatable, Sendable {
     public var floatingFrame: CGRect?
 }
 
+public struct WorkspaceReorder: Equatable, Sendable {
+    public let source: String
+    public let destination: String
+
+    public let destinations: [String: String]
+
+    public init?(from source: String, to destination: String, in order: [String]) {
+        guard let start = order.firstIndex(of: source), let end = order.firstIndex(of: destination), start != end else { return nil }
+        let range = order[min(start, end)...max(start, end)]
+        guard Set(range).count == range.count, !range.contains(""), !range.contains(World.scratchpad) else { return nil }
+        var mapping = [source: destination]
+        for (first, second) in zip(range, range.dropFirst()) {
+            if start < end { mapping[second] = first }
+            else { mapping[first] = second }
+        }
+        self.init(source: source, destination: destination, destinations: mapping)
+    }
+
+    private init(source: String, destination: String, destinations: [String: String]) {
+        self.source = source
+        self.destination = destination
+        self.destinations = destinations
+    }
+
+    public var reversed: WorkspaceReorder {
+        WorkspaceReorder(source: destination, destination: source,
+                         destinations: Dictionary(uniqueKeysWithValues: destinations.map { ($1, $0) }))
+    }
+
+    public func name(_ original: String) -> String { destinations[original] ?? original }
+
+    public func remap<Value>(_ dictionary: inout [String: Value]) {
+        let before = dictionary
+        for (source, destination) in destinations { dictionary[destination] = before[source] }
+    }
+}
+
 public struct World: Sendable {
     public internal(set) var monitors: [Monitor] = []
     public internal(set) var workspaces: [String: Workspace] = [:]
@@ -328,6 +365,30 @@ public struct World: Sendable {
         if let current, current != name {
             previousWorkspace = current
             pruneWorkspace(current)
+        }
+    }
+
+    public mutating func reorderWorkspaces(_ reorder: WorkspaceReorder) {
+        let before = self
+        let renamed = visible.mapValues(reorder.name)
+        let respectsPins = renamed.allSatisfy { monitor, name in
+            visible[monitor] == name || (pinnedMonitor(for: name) ?? monitor) == monitor
+        }
+        if respectsPins {
+            visible = renamed
+            previousWorkspace = previousWorkspace.map(reorder.name)
+        }
+        for (oldName, name) in reorder.destinations {
+            var space = before.workspaces[oldName] ?? Workspace(name: name)
+            space.name = name
+            space.lastMonitor = monitorShowing(name) ?? pinnedMonitor(for: name) ?? space.lastMonitor
+            workspaces[name] = space
+            for id in space.windows { windows[id]?.workspace = name }
+            let oldSize = before.layout(for: oldName)?.area.size
+            if let layout = layout(for: name), oldSize != layout.area.size {
+                workspaces[name]?.refit(from: oldSize, to: layout)
+            }
+            pruneWorkspace(name)
         }
     }
 

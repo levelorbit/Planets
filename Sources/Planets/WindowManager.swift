@@ -111,6 +111,11 @@ final class WindowManager {
         var at = ContinuousClock.now
         var firstBack: ContinuousClock.Instant?
 
+        mutating func reorderWorkspaces(_ reorder: WorkspaceReorder) {
+            reorder.remap(&arrangements)
+            for i in windows.indices { windows[i].slot.workspace = reorder.name(windows[i].slot.workspace) }
+        }
+
         mutating func note(_ id: WindowID, in world: World) {
             guard let slot = world.slot(of: id) else { return }
             windows.append((id, slot, world.windows[id]?.title ?? "", .now))
@@ -1736,6 +1741,32 @@ final class WindowManager {
     func close(_ id: WindowID) {
         let pid = world.windows[id]?.pid ?? fullScreenWindows[id]?.pid
         if let pid { observers[pid]?.close(id) }
+    }
+
+    func reorderWorkspaces(_ reorder: WorkspaceReorder) {
+        guard isEnabled else { return }
+        let visible = world.visible
+        let focused = world.focusedWorkspaceName
+        world.reorderWorkspaces(reorder)
+        remembered = remembered.mapValues(reorder.name)
+        for (id, slot) in rememberedSlot { rememberedSlot[id]?.workspace = reorder.name(slot.workspace) }
+        for (id, entry) in awayWindows { awayWindows[id]?.workspace = reorder.name(entry.workspace) }
+        for (id, entry) in fullScreenWindows { fullScreenWindows[id]?.workspace = reorder.name(entry.workspace) }
+        for (pid, entry) in openedFrom { openedFrom[pid]?.workspace = reorder.name(entry.workspace) }
+        for (id, entry) in launchMemory {
+            launchMemory[id]?.workspace = reorder.name(entry.workspace)
+            if let slot = entry.slot { launchMemory[id]?.slot?.workspace = reorder.name(slot.workspace) }
+        }
+        reorder.remap(&launchArrangements)
+        reorder.remap(&showingFullScreen)
+        for key in vacated.keys { vacated[key]?.reorderWorkspaces(reorder) }
+        for key in closing.keys { closing[key]?.reorderWorkspaces(reorder) }
+        focusOnArrival = focusOnArrival.map(reorder.name)
+        if visible.mapValues(reorder.name) != world.visible {
+            if focused.map(reorder.name) != world.focusedWorkspaceName { switchArrived() }
+            else { reconcile(label: "reorder workspaces") }
+        }
+        notify(.all)
     }
 
     func moveWindow(_ id: WindowID, toWorkspace name: String) {

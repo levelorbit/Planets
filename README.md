@@ -31,13 +31,19 @@ Hold **Option** to navigate. Add **Shift** to move the focused window.
 | 1–9 | Go to workspace | Send window there |
 | H&nbsp;J&nbsp;K&nbsp;L | Focus left, down, up, right | Swap in that direction |
 
-Press **⌥B** to open the menu. Choose **Find Window…** to search by app or title across workspaces, including hidden and minimized windows.
+The filled number in the menu bar marks your current workspace. A short underline means the workspace has minimised or hidden windows. Press **⌥B** to open the menu. Click a workspace number or title to switch to it. Each row shows the last focused window. Click the window count or miniature layout to reveal the other windows. Scroll along a long row or use the left and right arrow keys.
+
+Drag a row by its six-dot handle, number, or title to reorder workspaces. You can also click the handle, then click the destination row. The numbers stay in order as the windows and layouts move. With a row selected, **⌘↑** and **⌘↓** move it one place.
+
+Click an app icon to focus that window or drag the icon to move just that window. Press **Esc** to cancel. After a move, click **Undo** or press **⌘Z** while Undo is visible.
+
+Choose **Find Window…** to search by app or title across workspaces, including hidden and minimized windows.
 
 When another split would make the tiles too small, Planets puts the focused window on the shelf and gives its space to the new window. Close the new window to bring the previous one back, or select a window marked **On shelf** in **Find Window**.
 
 ## Configure
 
-Choose **Open Config** from the menu. Planets reloads `~/.config/planets/planets.toml` when you save.
+Choose **Settings → Open Config** from the menu. Planets reloads `~/.config/planets/planets.toml` when you save.
 
 To open new Mail windows on workspace 2, add this at the end of the file.
 

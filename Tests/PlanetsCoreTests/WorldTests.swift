@@ -32,6 +32,92 @@ private func placed(_ w: World) -> [WindowID: Placement] {
         #expect(w.focusedMonitor == 1)
     }
 
+    @Test func swappingWholeWorkspacesPreservesTilesFocusAndHistory() throws {
+        var w = world()
+        for id: WindowID in 1...12 {
+            w.addWindow(candidate(id))
+            w.noteFocus(id)
+        }
+        w.addWindow(candidate(13, floating: true))
+        w.addWindow(candidate(14), workspace: "2")
+        w.noteFocus(14)
+        w.noteFocus(12)
+        let original = w
+        let reorder = try #require(WorkspaceReorder(from: "1", to: "2", in: ["1", "2", "3"]))
+        w.reorderWorkspaces(reorder)
+        #expect(w.focusedWorkspaceName == "2")
+        #expect(w.previousWorkspace == "1")
+        #expect(w.focusedWindow == 12)
+        #expect(w.workspaceOrder == original.workspaceOrder)
+        #expect(w.workspaces["2"]?.arrangement == original.workspaces["1"]?.arrangement)
+        #expect(w.workspaces["2"]?.shelved.isEmpty == false)
+        #expect(w.workspaces["2"]?.floating == [13])
+        #expect(w.workspaces["2"]?.name == "2")
+        #expect(w.windows[14]?.workspace == "1")
+        #expect(w.windows[13]?.workspace == "2")
+        #expect(placed(w) == placed(original))
+        w.reorderWorkspaces(reorder)
+        #expect(w.workspaces == original.workspaces)
+        #expect(w.windows == original.windows)
+        #expect(w.visible == original.visible)
+        #expect(w.previousWorkspace == original.previousWorkspace)
+    }
+
+    @Test func swappingScreensKeepsEachLayoutOnItsDisplayUnlessPinned() throws {
+        var w = world(monitors: [left, right])
+        w.addWindow(candidate(1), workspace: "1")
+        w.addWindow(candidate(2), workspace: "2")
+        let reorder = try #require(WorkspaceReorder(from: "1", to: "2", in: ["1", "2", "3"]))
+        let frames = placed(w)
+        w.reorderWorkspaces(reorder)
+        #expect(placed(w) == frames)
+        #expect(w.visible == [1: "2", 2: "1"])
+        w.pinnedMonitors = ["1": "Right", "2": "Left"]
+        w.reorderWorkspaces(reorder)
+        #expect(w.visible == [1: "2", 2: "1"])
+        #expect(placed(w)[1] == frames[2])
+        #expect(placed(w)[2] == frames[1])
+    }
+
+    @Test func swappingHiddenWorkspacesDoesNotSwitchAndExchangesMissingEntries() throws {
+        var w = world()
+        w.addWindow(candidate(2), workspace: "2")
+        let reorder = try #require(WorkspaceReorder(from: "2", to: "3", in: ["1", "2", "3"]))
+        w.reorderWorkspaces(reorder)
+        #expect(w.focusedWorkspaceName == "1")
+        #expect(w.windows[2]?.workspace == "3")
+        var saved = ["2": 9, "1": 1]
+        reorder.remap(&saved)
+        #expect(saved == ["3": 9, "1": 1])
+        #expect(WorkspaceReorder(from: "1", to: "1", in: ["1", "2", "3"]) == nil)
+        #expect(WorkspaceReorder(from: "2", to: World.scratchpad, in: ["1", "2", "3"]) == nil)
+    }
+
+    @Test func movingAcrossSeveralWorkspacesShiftsOnlyTheInterveningRows() throws {
+        var w = world()
+        for id: WindowID in 1...4 { w.addWindow(candidate(id), workspace: String(id)) }
+        w.noteFocus(3)
+        w.noteFocus(1)
+        let original = w
+        let move = try #require(WorkspaceReorder(from: "1", to: "4", in: ["1", "3", "4"]))
+        w.reorderWorkspaces(move)
+        #expect(w.focusedWorkspaceName == "4")
+        #expect(w.previousWorkspace == "1")
+        #expect(w.focusedWindow == 1)
+        #expect(w.workspace(of: 2) == "2")
+        #expect(w.workspace(of: 3) == "1")
+        #expect(w.workspace(of: 4) == "3")
+        #expect(placed(w) == placed(original))
+        var memory = ["1": "A", "2": "B", "4": "D"]
+        move.remap(&memory)
+        #expect(memory == ["2": "B", "3": "D", "4": "A"])
+        w.reorderWorkspaces(move.reversed)
+        #expect(w.workspaces == original.workspaces)
+        #expect(w.windows == original.windows)
+        #expect(w.visible == original.visible)
+        #expect(w.previousWorkspace == original.previousWorkspace)
+    }
+
     @Test func swapWindowsTradesTiles() {
         var w = world()
         w.addWindow(candidate(1)); w.noteFocus(1)

@@ -14,7 +14,7 @@ public enum Placement: Equatable, Sendable {
 }
 
 public struct Workspace: Equatable, Sendable {
-    public let name: String
+    public internal(set) var name: String
     public internal(set) var tiled: [WindowID] = []
     public internal(set) var tree: DwindleNode?
     public internal(set) var floating: [WindowID] = []

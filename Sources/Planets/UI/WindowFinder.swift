@@ -75,7 +75,7 @@ enum WindowFinder {
         return exact + matches
     }
 
-    static func entries(for manager: WindowManager) -> [Entry] {
+    static func managedEntries(for manager: WindowManager) -> [Entry] {
         var entries = manager.world.windows.values.map { window in
             let shelved = manager.world.workspaces[window.workspace]?.shelved.contains(window.id) == true
             return Entry(id: window.id, pid: window.pid, app: window.appName, title: window.title,
@@ -85,6 +85,11 @@ enum WindowFinder {
             entries.append(Entry(id: id, pid: window.pid, app: window.appName, title: window.title,
                                  workspace: window.workspace, state: "Full screen"))
         }
+        return entries
+    }
+
+    static func entries(for manager: WindowManager) -> [Entry] {
+        var entries = managedEntries(for: manager)
         for (id, window) in manager.awayWindows {
             let reason = window.reason == .minimized ? "Minimised" : "Hidden"
             entries.append(Entry(id: id, pid: window.pid, app: window.appName, title: window.title,

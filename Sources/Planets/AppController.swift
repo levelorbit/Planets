@@ -27,6 +27,7 @@ final class AppController {
         wm = WindowManager(config: store.config)
         input = InputTap { [weak self] event in
             if case .command(.menuBar) = event, StatusItemController.closeOpenMenu() { return }
+            if case .command(.workspace) = event { _ = StatusItemController.closeOpenMenu() }
             let at = ContinuousClock.now
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.handle(event, at: at) }
@@ -37,7 +38,7 @@ final class AppController {
     var config: Config { store.config }
 
     func start() {
-        statusItem.menuProvider = { [weak self] in self?.buildMenu() ?? NSMenu() }
+        statusItem.menuProvider = { [weak self] menu in self?.buildMenu(menu) }
         statusItem.install()
         store.onChange = { [weak self] in self?.configChanged($0) }
         startIPC()
@@ -300,30 +301,30 @@ final class AppController {
         model.needsPermission = !coreStarted || accessibilityLost
         model.tilingEnabled = wm.isEnabled
         let focused = wm.world.focusedWorkspaceName
+        let fullScreen = Set(wm.fullScreenWindows.values.map(\.workspace))
+        let putAwayNames = Set(wm.awayWindows.values.map(\.workspace))
         for name in workspaceNames() {
-            let away = putAway(on: name)
-            guard hasWindows(name) || !away.isEmpty || name == focused else { continue }
+            guard wm.world.workspaces[name]?.isEmpty == false || fullScreen.contains(name) || putAwayNames.contains(name) || name == focused else { continue }
+            let away = putAwayNames.contains(name) ? putAway(on: name) : []
             model.chips.append(.init(name: name, active: name == focused, away: !away.isEmpty))
             model.away += away.map { "\($0.window.reason == .minimized ? "Minimised" : "Hidden") on \(name): \($0.title)" }
         }
         statusItem.update(model)
     }
 
-    private func buildMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
+    private func buildMenu(_ menu: NSMenu) {
         if let error = store.error {
             let item = MenuTarget.item("Config error: \(error.prefix(60))") { [weak self] in self?.openConfig() }
             item.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
             menu.addItem(item)
         }
-        if !coreStarted || !AXIsProcessTrusted() {
+        if !coreStarted || accessibilityLost {
             let item = NSMenuItem(title: "Grant Accessibility Access…", action: #selector(MenuTarget.grantAccess), keyEquivalent: "")
             item.target = MenuTarget.shared
             item.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
             menu.addItem(item)
         }
-        for check in SetupCheck.run() where check.status == .recommended {
+        for check in SetupCheck.recommendations() {
             let item = MenuTarget.item(check.title) { if let url = check.settingsURL { NSWorkspace.shared.open(url) } }
             item.setAccessibilityHelp(check.detail)
             item.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)
@@ -332,6 +333,7 @@ final class AppController {
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         if coreStarted, wm.isEnabled {
             for item in workspaceItems() { menu.addItem(item) }
+            menu.addItem(.separator())
             let find = MenuTarget.item("Find Window…") { [weak self] in
                 guard let self else { return }
                 self.statusItem.showFinder(for: self.wm)
@@ -348,29 +350,42 @@ final class AppController {
                 showShortcut(for: .scratchpad(.toggle), on: pad)
                 menu.addItem(pad)
             }
-            menu.addItem(.separator())
         }
         if coreStarted {
             let on = wm.isEnabled
             let tiling = MenuTarget.item(on ? "Pause Tiling" : "Resume Tiling") { [weak self] in self?.perform(.tiling(on ? .off : .on)) }
+            tiling.image = NSImage(systemSymbolName: on ? "pause" : "play", accessibilityDescription: nil)
             showShortcut(for: .tiling(.toggle), on: tiling)
             menu.addItem(tiling)
         }
+        let settings = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
+        let options = SettingsMenu()
+        settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        settings.submenu = options
         let configItem = MenuTarget.item("Open Config") { [weak self] in self?.openConfig() }
         configItem.keyEquivalent = ","
-        menu.addItem(configItem)
-        menu.addItem(shortcutsItem())
-        let login = MenuTarget.item("Open at Login") { [weak self] in self?.perform(.loginItem(.toggle)) }
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
+        options.addItem(configItem)
+        options.complete = { [weak self] menu in
+            guard let self else { return }
+            menu.addItem(self.shortcutsItem())
+            let login = MenuTarget.item("Open at Login") { [weak self] in self?.perform(.loginItem(.toggle)) }
+            login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            menu.addItem(login)
+        }
+        menu.addItem(settings)
         menu.addItem(.separator())
         if let version = updater.ready {
             menu.addItem(MenuTarget.item("Restart to Update to \(version)") { [weak self] in self?.restartIntoUpdate() })
         }
         let quit = MenuTarget.item("Quit Planets") { NSApp.terminate(nil) }
         quit.keyEquivalent = "q"
+        quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         menu.addItem(quit)
-        return menu
+        #if compiler(>=6.4)
+        if #available(macOS 27, *) {
+            for item in menu.items where item.image != nil { item.preferredImageVisibility = .visible }
+        }
+        #endif
     }
 
     private func showShortcut(for command: Command, on item: NSMenuItem) {
@@ -379,24 +394,48 @@ final class AppController {
         item.keyEquivalentModifierMask = NSEvent.ModifierFlags(binding.chord.modifiers)
     }
 
-    private func workspaceItems() -> [NSMenuItem] {
+    private func workspaceRows(keeping names: [String]? = nil) -> [WorkspaceMenu.Row] {
         let world = wm.world
-        var rows: [WorkspaceMenu.Row] = []
-        for name in workspaceNames() {
-            let windows = world.workspaces[name]?.windows ?? []
-            let fullScreen = wm.fullScreenWindows(on: name)
-            let away = putAway(on: name)
+        let entries = Dictionary(grouping: WindowFinder.managedEntries(for: wm), by: \.workspace)
+        let putAwayNames = Set(wm.awayWindows.values.map(\.workspace))
+        return (names ?? workspaceNames()).compactMap { name in
+            let windows = entries[name] ?? []
+            let away = putAwayNames.contains(name)
             let current = name == world.focusedWorkspaceName
-            guard !windows.isEmpty || !fullScreen.isEmpty || !away.isEmpty || current else { continue }
-            var seen = Set<pid_t>()
-            let apps = (fullScreen.map { WorkspaceMenu.Row.App(pid: $0.window.pid, name: $0.window.appName) }
-                + windows.compactMap { id in world.windows[id].map { WorkspaceMenu.Row.App(pid: $0.pid, name: $0.appName) } })
-                .filter { seen.insert($0.pid).inserted }
-            rows.append(.init(name: name, apps: apps, isCurrent: current, hasAway: !away.isEmpty))
+            guard names != nil || !windows.isEmpty || away || current else { return nil }
+            return .init(name: name, world: world, windows: windows, fullScreen: wm.showingFullScreen[name], hasAway: away)
         }
-        return WorkspaceMenu.items(rows) { [weak self] name in
-            self?.perform(.workspace(.named(name)))
+    }
+
+    private func workspaceItems() -> [NSMenuItem] {
+        let rows = workspaceRows()
+        let names = rows.map(\.name)
+        return WorkspaceMenu.items(rows, refresh: { [weak self] in
+            self?.workspaceRows(keeping: names) ?? []
+        }) { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .reorder(let reorder):
+                guard !self.accessibilityLost else { return }
+                self.wm.reorderWorkspaces(reorder)
+                self.refreshStatusItem()
+            case .switchTo(let name):
+                self.perform(.workspace(.named(name)))
+            case .open(let entry):
+                if let id = self.managedWindow(entry) { self.wm.activate(id) }
+            case .move(let entry, let destination):
+                if let id = self.managedWindow(entry) { self.wm.moveWindow(id, toWorkspace: destination) }
+            }
         }
+    }
+
+    private func managedWindow(_ entry: WindowFinder.Entry) -> WindowID? {
+        guard let id = entry.id, wm.isEnabled, !accessibilityLost else { return nil }
+        let window = wm.world.windows[id]
+        let full = wm.fullScreenWindows[id]
+        guard (window?.pid ?? full?.pid) == entry.pid,
+              (window?.workspace ?? full?.workspace) == entry.workspace else { return nil }
+        return id
     }
 
     private func putAway(on name: String) -> [(id: WindowID, window: WindowManager.AwayWindow, title: String)] {
@@ -406,10 +445,6 @@ final class AppController {
             guard minimized || hiddenApps.insert(window.pid).inserted else { return nil }
             return (id, window, minimized && !window.title.isEmpty ? window.title : window.appName)
         }
-    }
-
-    private func hasWindows(_ name: String) -> Bool {
-        !(wm.world.workspaces[name]?.isEmpty ?? true) || !wm.fullScreenWindows(on: name).isEmpty
     }
 
     private func workspaceNames() -> [String] {
@@ -442,6 +477,28 @@ final class AppController {
         return item
     }
 
+}
+
+@MainActor
+private final class SettingsMenu: NSMenu, NSMenuDelegate {
+    var complete: ((NSMenu) -> Void)?
+
+    init() {
+        super.init(title: "Settings")
+        autoenablesItems = false
+        delegate = self
+    }
+
+    required init(coder: NSCoder) {
+        super.init(coder: coder)
+        delegate = self
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let build = complete
+        complete = nil
+        build?(menu)
+    }
 }
 
 @MainActor

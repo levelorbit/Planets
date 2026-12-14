@@ -4,8 +4,8 @@ import PlanetsCore
 
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
-    struct Model: Equatable {
-        struct Chip: Equatable {
+    struct Model: Hashable {
+        struct Chip: Hashable {
             var name: String
             var active: Bool
             var away = false
@@ -16,10 +16,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         var needsPermission = false
     }
 
-    var menuProvider: (() -> NSMenu)?
+    var menuProvider: ((NSMenu) -> Void)?
 
     private var item: NSStatusItem?
     private var model = Model()
+    private var rendered: Model?
+    private var images: [Model: NSImage] = [:]
 
     private static let height: CGFloat = 22
     private static let accessibilityLabel = "Planets workspaces"
@@ -33,6 +35,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
             button.imagePosition = .imageOnly
         }
         let menu = NSMenu()
+        menu.autoenablesItems = false
         menu.delegate = self
         item.menu = menu
         self.item = item
@@ -41,65 +44,76 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
     func update(_ model: Model) {
         guard model != self.model else { return }
-        let redraw = model.chips != self.model.chips || model.tilingEnabled != self.model.tilingEnabled || model.needsPermission != self.model.needsPermission
+        let sameNames = self.model.chips.map(\.name) == model.chips.map(\.name)
         self.model = model
-        render(redraw: redraw)
+        if !menuIsOpen { render() }
+        else if sameNames { item?.button?.image = image(model, highlighted: true) }
     }
 
-    private func render(redraw: Bool = true) {
-        guard let button = item?.button else { return }
-        if redraw { button.image = image(model) }
+    private func render() {
+        guard let button = item?.button, rendered != model else { return }
+        var key = model
+        key.away = []
+        if images[key] == nil {
+            if images.count >= 20 { images.removeAll(keepingCapacity: true) }
+            images[key] = image(key)
+        }
+        if button.image !== images[key] { button.image = images[key] }
+        rendered = model
+        let status = model.needsPermission ? "Planets needs Accessibility access" : model.tilingEnabled ? nil : "Tiling paused"
+        button.toolTip = status
         let current = model.chips.first(where: \.active).map { "Workspace \($0.name)" }
         let shown = model.away.prefix(3) + (model.away.count > 3 ? ["\(model.away.count - 3) more"] : [])
-        button.setAccessibilityValue(([current].compactMap(\.self) + shown).joined(separator: ", "))
+        button.setAccessibilityValue(([status, current].compactMap(\.self) + shown).joined(separator: ", "))
     }
 
-    func image(_ model: Model) -> NSImage {
+    func image(_ model: Model, highlighted: Bool = false) -> NSImage {
         let layout = Self.layout(model)
         let image = NSImage(size: layout.size, flipped: false) { _ in
-            Self.draw(model, rects: layout.rects)
+            Self.draw(model, size: layout.size, rects: layout.rects, highlighted: highlighted)
             return true
         }
         image.isTemplate = true
         return image
     }
 
-    private static func layout(_ model: Model) -> (size: NSSize, rects: [CGRect]) {
+    static func layout(_ model: Model) -> (size: NSSize, rects: [CGRect]) {
         guard model.tilingEnabled, !model.needsPermission, !model.chips.isEmpty else {
             return (NSSize(width: 18, height: height), [])
         }
         let y = ((height - WorkspaceMark.height) / 2).rounded(.up)
-        var x: CGFloat = 0
+        var x: CGFloat = 3
         var rects: [CGRect] = []
         for chip in model.chips {
             let width = WorkspaceMark.size(chip.name).width
             rects.append(CGRect(x: x, y: y, width: width, height: WorkspaceMark.height))
-            x += width + 4
+            x += width + 3
         }
-        return (NSSize(width: x - 4, height: height), rects)
+        return (NSSize(width: x, height: height), rects)
     }
 
-    private static func draw(_ model: Model, rects: [CGRect]) {
+    private static func draw(_ model: Model, size: CGSize, rects: [CGRect], highlighted: Bool) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        guard model.tilingEnabled, !model.needsPermission else {
-            let rect = CGRect(x: 2, y: 5, width: 14, height: 12)
-            let path = NSBezierPath(roundedRect: rect, xRadius: 3.5, yRadius: 3.5)
-            NSColor.black.withAlphaComponent(0.6).setStroke()
-            path.lineWidth = 1.4
-            path.stroke()
-            let split = NSBezierPath()
-            split.move(to: CGPoint(x: rect.midX, y: rect.minY + 2.5))
-            split.line(to: CGPoint(x: rect.midX, y: rect.maxY - 2.5))
-            split.lineWidth = 1.4
-            split.stroke()
+        if rects.isEmpty {
+            let rect = CGRect(x: 1, y: (height - WorkspaceMark.height) / 2,
+                              width: WorkspaceMark.height, height: WorkspaceMark.height)
+            let mark = model.needsPermission ? "!" : model.tilingEnabled ? "" : "Ⅱ"
+            WorkspaceMark.draw(mark, in: rect, current: true, context: context)
             return
         }
+        if !highlighted {
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5)
+            let capsule = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+            NSColor.black.withAlphaComponent(0.35).setStroke()
+            capsule.lineWidth = 0.5
+            capsule.stroke()
+        }
         for (chip, rect) in zip(model.chips, rects) {
-            let middle = WorkspaceMark.draw(chip.name, in: rect, current: chip.active, context: context)
+            WorkspaceMark.draw(chip.name, in: rect, current: chip.active, context: context)
             if chip.away {
-                let scale = max(1, context.userSpaceToDeviceSpaceTransform.a)
+                let dash = CGRect(x: rect.midX - 2.5, y: 0, width: 5, height: 1.5)
                 context.setFillColor(NSColor.black.cgColor)
-                context.addPath(CGPath(roundedRect: CGRect(x: ((middle - 1.5) * scale).rounded() / scale, y: 0, width: 3, height: 2), cornerWidth: 0.5, cornerHeight: 0.5, transform: nil))
+                context.addPath(CGPath(roundedRect: dash, cornerWidth: dash.height / 2, cornerHeight: dash.height / 2, transform: nil))
                 context.fillPath()
             }
         }
@@ -108,10 +122,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private let finder = NSPopover()
 
     func showFinder(for manager: WindowManager) {
-        guard let button = item?.button else { return }
         let search = WindowSearch(entries: WindowFinder.entries(for: manager)) { [weak manager] entry in
             if let manager { WindowFinder.open(entry, manager: manager) }
         }
+        guard let button = item?.button else { return }
         finder.delegate = self
         finder.animates = false
         finder.behavior = .transient
@@ -127,6 +141,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         finder.contentViewController = nil
     }
 
+    private var menuKeys: Any?
     private var menuIsOpen = false
     private var menuClosedAt: ContinuousClock.Instant?
     nonisolated private static let openMenu = OSAllocatedUnfairLock<Unchecked<NSMenu>?>(initialState: nil)
@@ -135,10 +150,22 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         if finder.isShown {
             finder.close()
         } else if menuIsOpen {
-            item?.menu?.cancelTracking()
-        } else if menuClosedAt.map({ pressedAt >= $0 }) ?? true {
-            item?.button?.performClick(nil)
+            item?.menu?.cancelTrackingWithoutAnimation()
+        } else if menuClosedAt.map({ pressedAt >= $0 }) ?? true,
+                  let menu = item?.menu, let button = item?.button, let window = button.window {
+            let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+            let origin = Self.menuOrigin(button: anchor, visibleTop: window.screen?.visibleFrame.maxY)
+            menu.popUp(positioning: nil, at: origin, in: nil)
         }
+    }
+
+    static func menuOrigin(button: CGRect, visibleTop: CGFloat?) -> CGPoint {
+        let bottom = min(button.minY, visibleTop ?? button.minY)
+        return CGPoint(x: button.minX, y: bottom - 10)
+    }
+
+    nonisolated static var isTrackingMenu: Bool {
+        openMenu.withLock { $0 != nil }
     }
 
     nonisolated static func closeOpenMenu() -> Bool {
@@ -146,32 +173,47 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         let main = CFRunLoopGetMain()
         let mode = CFRunLoopCopyCurrentMode(main)?.rawValue ?? CFRunLoopMode.commonModes.rawValue
         CFRunLoopPerformBlock(main, mode) {
-            MainActor.assumeIsolated { menu.value.cancelTracking() }
+            MainActor.assumeIsolated { menu.value.cancelTrackingWithoutAnimation() }
         }
         CFRunLoopWakeUp(main)
         return true
     }
 
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        for dock in WorkspaceMenu.docks(in: menu) {
+            dock.highlighted = dock.enclosingMenuItem === item && NSApp.currentEvent?.type == .keyDown
+        }
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
         finder.close()
         menuIsOpen = true
+        if let button = item?.button {
+            button.highlight(true)
+            button.image = image(model, highlighted: true)
+            rendered = nil
+        }
+        menuKeys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak menu] event in
+            guard let menu, WorkspaceMenu.handle(event, in: menu) else { return event }
+            return nil
+        }
         let entry = Unchecked(menu)
         Self.openMenu.withLock { $0 = entry }
     }
 
     func menuDidClose(_ menu: NSMenu) {
         menuIsOpen = false
+        item?.button?.highlight(false)
+        if let menuKeys { NSEvent.removeMonitor(menuKeys) }
+        menuKeys = nil
         menuClosedAt = .now
         Self.openMenu.withLock { $0 = nil }
+        render()
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard let fresh = menuProvider?() else { return }
-        for entry in fresh.items {
-            fresh.removeItem(entry)
-            menu.addItem(entry)
-        }
+        menuProvider?(menu)
     }
 }
 
@@ -179,69 +221,79 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
 enum WorkspaceMark {
     static let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .medium)
     static let height: CGFloat = 16
+    private static let activeFont = NSFont.monospacedDigitSystemFont(ofSize: font.pointSize - 0.5, weight: .semibold)
 
     static func size(_ name: String) -> CGSize {
         let text = ceil((name as NSString).size(withAttributes: [.font: font]).width)
-        return CGSize(width: text + 7 <= height ? height : text + height / 2, height: height)
+        return CGSize(width: text + 6 <= height ? height : ceil(text / 2) * 2 + height / 2, height: height)
     }
 
-    @discardableResult
-    static func draw(_ name: String, in rect: CGRect, current: Bool, context: CGContext) -> CGFloat {
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
-        let width = (name as NSString).size(withAttributes: attributes).width
-        let ink = inkOffset(name, font: font)
-        let scale = max(1, context.userSpaceToDeviceSpaceTransform.a)
-        let baseline = (rect.midY - font.capHeight / 2).rounded()
-        let origin = CGPoint(x: ((rect.midX - width / 2 - ink) * scale).rounded() / scale, y: baseline + font.descender)
-        let middle = origin.x + width / 2 + ink
-        guard current else {
-            (name as NSString).draw(at: origin, withAttributes: attributes)
-            return middle
-        }
+    static func draw(_ name: String, in rect: CGRect, current: Bool, context: CGContext, color: NSColor = .black, onFill: NSColor? = nil) {
+        let font = current ? activeFont : Self.font
         context.saveGState()
-        context.setFillColor(NSColor.black.cgColor)
-        context.addPath(CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil))
-        context.fillPath()
-        context.setBlendMode(.destinationOut)
-        (name as NSString).draw(at: origin, withAttributes: attributes)
-        context.restoreGState()
-        return middle
-    }
-
-    private static func inkOffset(_ name: String, font: NSFont) -> CGFloat {
-        let key = "\(font.fontName) \(font.pointSize) \(name)"
-        if let known = offsets[key] { return known }
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: name, attributes: [.font: font]))
-        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-        let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        let offset = (name.allSatisfy { $0 == "1" } ? weightMiddle(name, font: font, bounds: bounds) : nil).map { $0 - width / 2 } ?? bounds.midX - width / 2
-        offsets[key] = offset
-        return offset
-    }
-
-    private static var offsets: [String: CGFloat] = [:]
-
-    private static func weightMiddle(_ name: String, font: NSFont, bounds: CGRect) -> CGFloat? {
-        let scale: CGFloat = 8
-        let width = Int(ceil(bounds.width * scale)) + 2, height = Int(ceil(bounds.height * scale)) + 2
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
-                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
-              let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: name, attributes: [
-            .font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true]))
-        context.setFillColor(gray: 1, alpha: 1)
-        context.scaleBy(x: scale, y: scale)
-        context.textPosition = CGPoint(x: 1 / scale - bounds.minX, y: 1 / scale - bounds.minY)
-        CTLineDraw(line, context)
-        var total = 0.0, moment = 0.0
-        for row in 0..<height {
-            for column in 0..<width {
-                let ink = Double(data[row * width + column])
-                total += ink
-                moment += ink * (Double(column) + 0.5)
-            }
+        defer { context.restoreGState() }
+        if current {
+            context.setFillColor(color.cgColor)
+            context.addPath(CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil))
+            context.fillPath()
+            if onFill == nil { context.setBlendMode(.destinationOut) }
         }
-        guard total > 0 else { return nil }
-        return bounds.minX - 1 / scale + CGFloat(moment / total) / scale
+        let textColor = current ? onFill ?? color : color
+        if let path = numberPath(name, font: font, current: current) {
+            context.translateBy(x: rect.midX, y: rect.midY)
+            context.setFillColor(textColor.cgColor)
+            context.addPath(path)
+            context.fillPath()
+        } else {
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
+            let width = (name as NSString).size(withAttributes: attributes).width
+            let origin = CGPoint(x: rect.midX - width / 2, y: rect.midY - font.capHeight / 2 + font.descender)
+            (name as NSString).draw(at: origin, withAttributes: attributes)
+        }
+    }
+
+    private static var paths: [String: CGPath] = [:]
+
+    private static func numberPath(_ name: String, font: NSFont, current: Bool) -> CGPath? {
+        guard !name.isEmpty, name.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        let key = current ? "+" + name : name
+        if let path = paths[key] { return path }
+        let codes = Array(name.utf16)
+        var glyphs = [CGGlyph](repeating: 0, count: codes.count)
+        guard CTFontGetGlyphsForCharacters(font, codes, &glyphs, codes.count) else { return nil }
+        var advances = [CGSize](repeating: .zero, count: codes.count)
+        CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, &advances, glyphs.count)
+        let path = CGMutablePath()
+        var x: CGFloat = 0
+        for (glyph, advance) in zip(glyphs, advances) {
+            guard let outline = CTFontCreatePathForGlyph(font, glyph, nil) else { return nil }
+            path.addPath(outline, transform: CGAffineTransform(translationX: x, y: 0))
+            x += advance.width
+        }
+        let bounds = path.boundingBoxOfPath
+        var center = CGPoint(x: bounds.midX, y: bounds.midY)
+        if current {
+            let opticalOffset: CGPoint = switch name {
+            case "1": CGPoint(x: -0.55, y: -0.18)
+            case "2": CGPoint(x: 0, y: 0.15)
+            case "3": CGPoint(x: -0.22, y: 0)
+            case "4": CGPoint(x: -0.3, y: 0)
+            case "6": CGPoint(x: 0, y: 0.15)
+            case "7": CGPoint(x: -0.15, y: -0.46)
+            case "9": CGPoint(x: 0, y: -0.15)
+            default: .zero
+            }
+            center.x -= opticalOffset.x
+            center.y -= opticalOffset.y
+        } else if name == "1" {
+            let lowerHalf = bounds.divided(atDistance: bounds.height / 2, from: .minYEdge).slice
+            let stem = path.intersection(CGPath(rect: lowerHalf, transform: nil)).boundingBoxOfPath
+            if !stem.isEmpty { center.x = stem.midX }
+        }
+        var transform = CGAffineTransform(translationX: -center.x, y: -center.y)
+        let centered = path.copy(using: &transform)
+        if paths.count > 128 { paths.removeAll(keepingCapacity: true) }
+        paths[key] = centered
+        return centered
     }
 }
