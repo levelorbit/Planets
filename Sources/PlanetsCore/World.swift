@@ -64,7 +64,15 @@ public struct World: Sendable {
     var joined: [WindowID: Int] = [:]
     var joinCount = 0
     private var holdRetiling = false
-    public var settings: LayoutSettings
+    public var settings: LayoutSettings {
+        didSet {
+            if settings != oldValue {
+                for name in workspaces.keys {
+                    if let layout = layout(for: name) { workspaces[name]!.refit(from: nil, to: layout) }
+                }
+            }
+        }
+    }
     public var pinnedMonitors: [String: String] = [:]
 
     public static let scratchpad = "scratchpad"
@@ -109,6 +117,7 @@ public struct World: Sendable {
     public func workspace(of window: WindowID) -> String? { windows[window]?.workspace }
 
     public mutating func setMonitors(_ newMonitors: [Monitor]) {
+        let previous = self
         monitors = newMonitors.sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }
         let ids = Set(monitors.map(\.id))
         for id in visible.keys where !ids.contains(id) { visible[id] = nil }
@@ -119,10 +128,16 @@ public struct World: Sendable {
             let remembered = free.first { workspaces[$0]?.lastMonitor == monitor.id && (pinnedMonitor(for: $0) ?? monitor.id) == monitor.id }
             let unpinned = free.first { pinnedMonitor(for: $0) == nil }
             let name = pinned ?? remembered ?? unpinned ?? free.first ?? nextFreeName()
-            show(name, on: monitor.id)
+            show(name, on: monitor.id, refit: false)
         }
         if focusedMonitor == nil || !ids.contains(focusedMonitor!) {
             focusedMonitor = (monitors.first { $0.isMain } ?? monitors.first)?.id
+        }
+        for name in workspaces.keys {
+            let old = previous.layout(for: name)?.area.size
+            if let layout = layout(for: name), old != layout.area.size {
+                workspaces[name]!.refit(from: old, to: layout)
+            }
         }
     }
 
@@ -130,6 +145,12 @@ public struct World: Sendable {
         var index = persistentNames.count + 1
         while workspaces["\(index)"] != nil { index += 1 }
         return "\(index)"
+    }
+
+    private func layout(for name: String) -> DwindleLayout? {
+        guard let screen = monitor(monitorShowing(name) ?? workspaces[name]?.lastMonitor ?? focusedMonitor) ?? monitors.first else { return nil }
+        let area = screen.visibleFrame.inset(by: Insets(all: settings.outerGap)).integralized
+        return DwindleLayout(area: area, gap: settings.innerGap, minimums: minSizes)
     }
 
     public func slot(of id: WindowID) -> TileSlot? {
@@ -155,7 +176,7 @@ public struct World: Sendable {
             workspaces[name]!.addTiled(candidate.id, into: slot)
             if let order = slot.joined { joined[candidate.id] = order } else { noteJoined(candidate.id) }
         } else {
-            workspaces[name]!.addTiled(candidate.id, after: workspaces[name]!.focused)
+            workspaces[name]!.addTiled(candidate.id, layout: layout(for: name))
             noteJoined(candidate.id)
         }
         return name
@@ -169,12 +190,12 @@ public struct World: Sendable {
     @discardableResult
     public mutating func removeWindow(_ id: WindowID) -> WindowID? {
         maxSizes[id] = nil
-        minSizes[id] = nil
         autoFloated.remove(id)
         joined[id] = nil
         guard let window = windows.removeValue(forKey: id), var workspace = workspaces[window.workspace] else { return nil }
         let hadFocus = workspace.focused == id
-        workspace.remove(id)
+        workspace.remove(id, layout: layout(for: window.workspace))
+        minSizes[id] = nil
         workspaces[window.workspace] = workspace
         if !window.isFloating { retileWhereRoom(on: window.workspace) }
         let successor = hadFocus && window.workspace == focusedWorkspaceName ? (workspace.focused ?? workspace.tiled.first ?? workspace.floating.first) : nil
@@ -242,6 +263,9 @@ public struct World: Sendable {
                 outcome = .revealedWorkspace(name)
             }
         }
+        if workspaces[name]?.shelved.contains(id) == true {
+            workspaces[name]!.reveal(id, layout: layout(for: name))
+        }
         workspaces[name]?.noteFocus(id)
         return outcome
     }
@@ -252,11 +276,15 @@ public struct World: Sendable {
         }
     }
 
-    private mutating func show(_ name: String, on monitor: MonitorID) {
+    private mutating func show(_ name: String, on monitor: MonitorID, refit: Bool = true) {
         ensureWorkspace(name)
+        let old = layout(for: name)?.area.size
         let replaced = visible[monitor]
         visible[monitor] = name
         workspaces[name]!.lastMonitor = monitor
+        if refit, let layout = layout(for: name), old != layout.area.size {
+            workspaces[name]!.refit(from: old, to: layout)
+        }
         if let replaced, replaced != name { pruneWorkspace(replaced) }
     }
 
@@ -308,14 +336,14 @@ public struct World: Sendable {
         guard let window = windows[id], let name = resolve(target), name != window.workspace else { return nil }
         ensureWorkspace(name)
         let source = window.workspace
-        workspaces[source]!.remove(id)
+        workspaces[source]!.remove(id, layout: layout(for: source))
         if window.isFloating {
             workspaces[name]!.addFloating(id)
             if let monitor = monitorShowing(name).flatMap(monitor(_:)), let frame = window.floatingFrame {
                 windows[id]!.floatingFrame = Self.translate(frame, into: monitor)
             }
         } else {
-            workspaces[name]!.addTiled(id, after: workspaces[name]!.focused)
+            workspaces[name]!.addTiled(id, layout: layout(for: name))
             noteJoined(id)
         }
         windows[id]!.workspace = name
@@ -392,7 +420,7 @@ public struct World: Sendable {
         let all = workspace.windows
         let index = workspace.focused.flatMap { all.firstIndex(of: $0) } ?? (forward ? -1 : 0)
         let id = all[(index + (forward ? 1 : -1) + all.count) % all.count]
-        workspaces[name]!.noteFocus(id)
+        noteFocus(id)
         return .window(id)
     }
 
@@ -470,7 +498,7 @@ public struct World: Sendable {
         guard shouldFloat != window.isFloating else { return }
         guard shouldFloat || window.workspace != Self.scratchpad else { return }
         autoFloated.remove(id)
-        workspace.remove(id)
+        workspace.remove(id, layout: layout(for: window.workspace))
         if shouldFloat {
             workspace.addFloating(id)
             if windows[id]!.floatingFrame == nil, let monitor = monitorShowing(window.workspace).flatMap(monitor(_:)) {
@@ -479,7 +507,7 @@ public struct World: Sendable {
                 windows[id]!.floatingFrame = CGRect(x: (area.midX - size.width / 2).rounded(), y: (area.midY - size.height / 2).rounded(), width: size.width, height: size.height)
             }
         } else {
-            workspace.addTiled(id, after: workspace.focused)
+            workspace.addTiled(id, layout: layout(for: window.workspace))
             noteJoined(id)
         }
         workspace.noteFocus(id)
@@ -527,7 +555,7 @@ public struct World: Sendable {
         guard let window = windows[id] else { return }
         let minimum = minSizes[id] ?? .zero
         let size = CGSize(width: max(window.frame.width, minimum.width), height: max(window.frame.height, minimum.height))
-        workspaces[name]?.move(id, toFloating: true)
+        workspaces[name]!.move(id, toFloating: true, layout: layout(for: name))
         windows[id]!.isFloating = true
         windows[id]!.floatingFrame = CGRect(origin: window.frame.origin, size: size)
         centerFloating(id)
@@ -546,9 +574,9 @@ public struct World: Sendable {
         guard name != Self.scratchpad else { return }
         for id in candidates.sorted(by: { (joined[$0] ?? 0) < (joined[$1] ?? 0) }) {
             guard let saved = workspaces[name] else { return }
-            workspaces[name]!.move(id, toFloating: false)
+            workspaces[name]!.move(id, toFloating: false, layout: layout(for: name))
             windows[id]!.isFloating = false
-            if cramped(on: name).isEmpty {
+            if workspaces[name]!.shelved == saved.shelved, cramped(on: name).isEmpty {
                 autoFloated.remove(id)
             } else {
                 workspaces[name] = saved
@@ -603,8 +631,9 @@ public struct World: Sendable {
         guard let name = windows[id]?.workspace, let workspace = workspaces[name],
               workspace.zoomed == nil, let tree = workspace.tree, tree.contains(id),
               let area = usableArea(for: name) else { return nil }
+        let layout = DwindleLayout(area: area, gap: settings.innerGap, minimums: minSizes)
         return Resize(id: id, start: frame, workspace: name,
-                      tree: tree.fixedDivisions(in: area, gap: settings.innerGap, minimums: minSizes), original: tree, area: area)
+                      tree: tree.fixedDivisions(in: area, gap: settings.innerGap, minimums: layout.sizes(for: tree)), original: tree, area: area)
     }
 
     public mutating func resize(_ drag: Resize, to frame: CGRect) {
@@ -631,7 +660,11 @@ public struct World: Sendable {
         }
         guard let area = usableArea(for: window.workspace) else { return }
         let splitAxis: Axis = axis == .width ? .horizontal : .vertical
-        workspace.tree = workspace.tree?.resizing(id, along: splitAxis, by: delta, edge: edge, in: area, gap: settings.innerGap)
+        guard let tree = workspace.tree else { return }
+        let layout = DwindleLayout(area: area, gap: settings.innerGap, minimums: minSizes)
+        let visible = tree.fixedDivisions(in: area, gap: settings.innerGap, minimums: layout.sizes(for: tree))
+        let resized = visible.resizing(id, along: splitAxis, by: delta, edge: edge, in: area, gap: settings.innerGap)
+        if resized != visible { workspace.tree = resized }
         workspaces[window.workspace] = workspace
     }
 

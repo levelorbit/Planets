@@ -33,6 +33,8 @@ Hold **Option** to navigate. Add **Shift** to move the focused window.
 
 Press **⌥B** to open the menu. **Find Window** lists windows across workspaces, including hidden and minimized ones.
 
+When another split would make the tiles too small, Planets puts the focused window on the shelf and gives its space to the new window. Close the new window to bring the previous one back, or select a window marked **On shelf** in **Find Window**.
+
 ## Configure
 
 Choose **Open Config** from the menu. Planets reloads `~/.config/planets/planets.toml` when you save.

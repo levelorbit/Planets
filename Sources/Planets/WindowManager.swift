@@ -332,8 +332,8 @@ final class WindowManager {
         if vacancy.firstBack == nil { vacancy.firstBack = now }
         let left = vacancy.windows.remove(at: index)
         let name = left.slot.workspace
-        let slot = vacancy.arrangements[name]?.slot(of: left.id, among: world.workspaces[name]?.tiled ?? [], workspace: name, renumbered: vacancy.returned)
         vacancy.returned[left.id] = id
+        let slot = vacancy.arrangements[name]?.slot(of: left.id, among: world.workspaces[name]?.tiled ?? [], workspace: name, renumbered: vacancy.returned)
         return slot ?? left.slot
     }
 

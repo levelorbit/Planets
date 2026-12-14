@@ -17,8 +17,10 @@ enum WindowFinder {
         let item = NSMenuItem(title: "Find Window", action: nil, keyEquivalent: "")
         let menu = NSMenu()
         item.submenu = menu
-        var entries = manager.world.windows.values.map {
-            Entry(id: $0.id, pid: $0.pid, app: $0.appName, title: $0.title, state: $0.workspace)
+        var entries = manager.world.windows.values.map { window in
+            let shelved = manager.world.workspaces[window.workspace]?.shelved.contains(window.id) == true
+            let state = shelved ? "\(window.workspace) · On shelf" : window.workspace
+            return Entry(id: window.id, pid: window.pid, app: window.appName, title: window.title, state: state)
         }
         for (id, window) in manager.fullScreenWindows {
             entries.append(Entry(id: id, pid: window.pid, app: window.appName, title: window.title, state: "\(window.workspace) · Full screen"))

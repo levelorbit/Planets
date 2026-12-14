@@ -2,7 +2,7 @@ import CoreGraphics
 
 public indirect enum DwindleNode: Equatable, Sendable, Codable {
     case leaf(WindowID)
-    case split(axis: Axis?, ratio: Double, first: DwindleNode, second: DwindleNode)
+    case split(axis: Axis?, ratio: Double, first: DwindleNode, second: DwindleNode, automatic: Bool? = nil)
 
     public init(windows: [WindowID]) {
         precondition(!windows.isEmpty)
@@ -18,14 +18,14 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
     public var leaves: [WindowID] {
         switch self {
         case .leaf(let id): [id]
-        case .split(_, _, let first, let second): first.leaves + second.leaves
+        case .split(_, _, let first, let second, _): first.leaves + second.leaves
         }
     }
 
     public func contains(_ id: WindowID) -> Bool {
         switch self {
         case .leaf(let leaf): leaf == id
-        case .split(_, _, let first, let second): first.contains(id) || second.contains(id)
+        case .split(_, _, let first, let second, _): first.contains(id) || second.contains(id)
         }
     }
 
@@ -35,11 +35,11 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
         case .leaf(let leaf):
             guard leaf == target else { return self }
             return .split(axis: axis, ratio: 0.5, first: .leaf(leaf), second: .leaf(id))
-        case .split(let splitAxis, let ratio, let first, let second):
+        case .split(let splitAxis, let ratio, let first, let second, let automatic):
             if first.contains(target) {
-                return .split(axis: splitAxis, ratio: ratio, first: first.inserting(id, splitting: target, axis: axis), second: second)
+                return .split(axis: splitAxis, ratio: ratio, first: first.inserting(id, splitting: target, axis: axis), second: second, automatic: automatic)
             }
-            return .split(axis: splitAxis, ratio: ratio, first: first, second: second.inserting(id, splitting: target, axis: axis))
+            return .split(axis: splitAxis, ratio: ratio, first: first, second: second.inserting(id, splitting: target, axis: axis), automatic: automatic)
         }
     }
 
@@ -47,13 +47,13 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
         switch self {
         case .leaf(let leaf):
             return leaf == id ? nil : self
-        case .split(let axis, let ratio, let first, let second):
+        case .split(let axis, let ratio, let first, let second, let automatic):
             guard contains(id) else { return self }
             let newFirst = first.removing(id)
             let newSecond = second.removing(id)
             switch (newFirst, newSecond) {
             case (nil, let rest?), (let rest?, nil): return rest
-            case (let a?, let b?): return .split(axis: axis, ratio: ratio, first: a, second: b)
+            case (let a?, let b?): return .split(axis: axis, ratio: ratio, first: a, second: b, automatic: automatic)
             case (nil, nil): return nil
             }
         }
@@ -63,9 +63,9 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
         switch self {
         case .leaf(let id):
             return ids.contains(id) ? self : nil
-        case .split(let axis, let ratio, let first, let second):
+        case .split(let axis, let ratio, let first, let second, let automatic):
             switch (first.keeping(ids), second.keeping(ids)) {
-            case (let a?, let b?): return .split(axis: axis, ratio: ratio, first: a, second: b)
+            case (let a?, let b?): return .split(axis: axis, ratio: ratio, first: a, second: b, automatic: automatic)
             case (let rest?, nil), (nil, let rest?): return rest
             case (nil, nil): return nil
             }
@@ -78,8 +78,8 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
             if id == a { return .leaf(b) }
             if id == b { return .leaf(a) }
             return self
-        case .split(let axis, let ratio, let first, let second):
-            return .split(axis: axis, ratio: ratio, first: first.swapping(a, b), second: second.swapping(a, b))
+        case .split(let axis, let ratio, let first, let second, let automatic):
+            return .split(axis: axis, ratio: ratio, first: first.swapping(a, b), second: second.swapping(a, b), automatic: automatic)
         }
     }
 
@@ -87,8 +87,8 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
         switch self {
         case .leaf(let id):
             return id == old ? .leaf(new) : self
-        case .split(let axis, let ratio, let first, let second):
-            return .split(axis: axis, ratio: ratio, first: first.replacing(old, with: new), second: second.replacing(old, with: new))
+        case .split(let axis, let ratio, let first, let second, let automatic):
+            return .split(axis: axis, ratio: ratio, first: first.replacing(old, with: new), second: second.replacing(old, with: new), automatic: automatic)
         }
     }
 
@@ -106,7 +106,7 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
         switch self {
         case .leaf(let id):
             result[id] = rect
-        case .split(_, _, let first, let second):
+        case .split(_, _, let first, let second, _):
             let (resolved, adjusted) = division(in: rect, gap: gap, minimums: minimums)
             let (a, b) = rect.split(resolved, ratio: adjusted, gap: gap)
             first.collectFrames(in: a, gap: gap, minimums: minimums, into: &result)
@@ -115,7 +115,7 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
     }
 
     private func division(in rect: CGRect, gap: CGFloat, minimums: [WindowID: CGSize]) -> (Axis, Double) {
-        guard case .split(let axis, let ratio, let first, let second) = self else { preconditionFailure() }
+        guard case .split(let axis, let ratio, let first, let second, let automatic) = self else { preconditionFailure() }
         var resolved = Self.resolvedAxis(axis, for: rect)
         var adjusted = ratio
         if !minimums.isEmpty {
@@ -127,7 +127,7 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
                                   second: Double(second.minimum(along: along, in: b, gap: gap, minimums: minimums)))
             }
             var choice = room(resolved)
-            if axis == nil, !choice.fits, case let other = room(resolved.flipped), other.fits {
+            if axis == nil || automatic == true, !choice.fits, case let other = room(resolved.flipped), other.fits {
                 resolved = resolved.flipped
                 choice = other
             }
@@ -137,18 +137,19 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
     }
 
     func fixedDivisions(in rect: CGRect, gap: CGFloat, minimums: [WindowID: CGSize]) -> DwindleNode {
-        guard case .split(_, _, let first, let second) = self else { return self }
+        guard case .split(_, let requested, let first, let second, let automatic) = self else { return self }
         let (axis, ratio) = division(in: rect, gap: gap, minimums: minimums)
         let (a, b) = rect.split(axis, ratio: ratio, gap: gap)
         return .split(axis: axis, ratio: ratio,
                       first: first.fixedDivisions(in: a, gap: gap, minimums: minimums),
-                      second: second.fixedDivisions(in: b, gap: gap, minimums: minimums))
+                      second: second.fixedDivisions(in: b, gap: gap, minimums: minimums),
+                      automatic: requested == ratio ? automatic : nil)
     }
 
     static func ratio(_ ratio: Double, length: Double, first: Double, second: Double) -> (ratio: Double, fits: Bool) {
         guard length > 0, first > 0 || second > 0 else { return (ratio, true) }
         let low = first / length, high = 1 - second / length
-        if low <= high { return (min(max(ratio, low), high), true) }
+        if first + second <= length { return (min(max(ratio, low), high), true) }
         return (first / (first + second), false)
     }
 
@@ -157,7 +158,7 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
         case .leaf(let id):
             guard let size = minimums[id] else { return 0 }
             return axis == .horizontal ? size.width : size.height
-        case .split(let splitAxis, let ratio, let first, let second):
+        case .split(let splitAxis, let ratio, let first, let second, _):
             let resolved = Self.resolvedAxis(splitAxis, for: rect)
             let (a, b) = rect.split(resolved, ratio: ratio, gap: gap)
             let one = first.minimum(along: axis, in: a, gap: gap, minimums: minimums)
@@ -172,7 +173,7 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
     }
 
     private func resized(_ id: WindowID, axis: Axis, delta: CGFloat, edge: Direction?, rect: CGRect, gap: CGFloat) -> (node: DwindleNode, done: Bool) {
-        guard case .split(let splitAxis, let ratio, let first, let second) = self, contains(id) else {
+        guard case .split(let splitAxis, let ratio, let first, let second, let automatic) = self, contains(id) else {
             return (self, false)
         }
         let resolved = Self.resolvedAxis(splitAxis, for: rect)
@@ -183,8 +184,8 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
             : second.resized(id, axis: axis, delta: delta, edge: edge, rect: b, gap: gap)
         if child.done {
             return (inFirst
-                ? .split(axis: splitAxis, ratio: ratio, first: child.node, second: second)
-                : .split(axis: splitAxis, ratio: ratio, first: first, second: child.node), true)
+                ? .split(axis: splitAxis, ratio: ratio, first: child.node, second: second, automatic: automatic)
+                : .split(axis: splitAxis, ratio: ratio, first: first, second: child.node, automatic: automatic), true)
         }
         guard resolved == axis else { return (self, false) }
         if let edge, edge.isForward != inFirst { return (self, false) }
@@ -199,17 +200,17 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
         switch self {
         case .leaf:
             return self
-        case .split(let axis, let ratio, let first, let second):
+        case .split(let axis, let ratio, let first, let second, let automatic):
             let resolved = Self.resolvedAxis(axis, for: rect)
             if first == .leaf(id) || second == .leaf(id) {
                 return .split(axis: resolved.flipped, ratio: ratio, first: first, second: second)
             }
             let (a, b) = rect.split(resolved, ratio: ratio, gap: gap)
             if first.contains(id) {
-                return .split(axis: axis, ratio: ratio, first: first.togglingSplit(containing: id, in: a, gap: gap), second: second)
+                return .split(axis: axis, ratio: ratio, first: first.togglingSplit(containing: id, in: a, gap: gap), second: second, automatic: automatic)
             }
             if second.contains(id) {
-                return .split(axis: axis, ratio: ratio, first: first, second: second.togglingSplit(containing: id, in: b, gap: gap))
+                return .split(axis: axis, ratio: ratio, first: first, second: second.togglingSplit(containing: id, in: b, gap: gap), automatic: automatic)
             }
             return self
         }
@@ -218,29 +219,29 @@ public indirect enum DwindleNode: Equatable, Sendable, Codable {
     public var balanced: DwindleNode {
         switch self {
         case .leaf: self
-        case .split(let axis, _, let first, let second): .split(axis: axis, ratio: 0.5, first: first.balanced, second: second.balanced)
+        case .split(let axis, _, let first, let second, let automatic): .split(axis: axis, ratio: 0.5, first: first.balanced, second: second.balanced, automatic: automatic)
         }
     }
 
-    func slot(of id: WindowID) -> (sibling: [WindowID], axis: Axis?, ratio: Double, first: Bool)? {
-        guard case .split(let axis, let ratio, let first, let second) = self else { return nil }
-        if first == .leaf(id) { return (second.leaves, axis, ratio, true) }
-        if second == .leaf(id) { return (first.leaves, axis, ratio, false) }
+    func slot(of id: WindowID) -> (sibling: [WindowID], axis: Axis?, ratio: Double, first: Bool, automatic: Bool?)? {
+        guard case .split(let axis, let ratio, let first, let second, let automatic) = self else { return nil }
+        if first == .leaf(id) { return (second.leaves, axis, ratio, true, automatic) }
+        if second == .leaf(id) { return (first.leaves, axis, ratio, false, automatic) }
         return first.slot(of: id) ?? second.slot(of: id)
     }
 
-    func restoring(_ id: WindowID, beside sibling: [WindowID], axis: Axis?, ratio: Double, first: Bool) -> DwindleNode? {
+    func restoring(_ id: WindowID, beside sibling: [WindowID], axis: Axis?, ratio: Double, first: Bool, automatic mode: Bool? = nil) -> DwindleNode? {
         if Set(leaves) == Set(sibling) {
             return first
-                ? .split(axis: axis, ratio: ratio, first: .leaf(id), second: self)
-                : .split(axis: axis, ratio: ratio, first: self, second: .leaf(id))
+                ? .split(axis: axis, ratio: ratio, first: .leaf(id), second: self, automatic: mode)
+                : .split(axis: axis, ratio: ratio, first: self, second: .leaf(id), automatic: mode)
         }
-        guard case .split(let splitAxis, let splitRatio, let one, let two) = self else { return nil }
-        if let restored = one.restoring(id, beside: sibling, axis: axis, ratio: ratio, first: first) {
-            return .split(axis: splitAxis, ratio: splitRatio, first: restored, second: two)
+        guard case .split(let splitAxis, let splitRatio, let one, let two, let automatic) = self else { return nil }
+        if let restored = one.restoring(id, beside: sibling, axis: axis, ratio: ratio, first: first, automatic: mode) {
+            return .split(axis: splitAxis, ratio: splitRatio, first: restored, second: two, automatic: automatic)
         }
-        if let restored = two.restoring(id, beside: sibling, axis: axis, ratio: ratio, first: first) {
-            return .split(axis: splitAxis, ratio: splitRatio, first: one, second: restored)
+        if let restored = two.restoring(id, beside: sibling, axis: axis, ratio: ratio, first: first, automatic: mode) {
+            return .split(axis: splitAxis, ratio: splitRatio, first: one, second: restored, automatic: automatic)
         }
         return nil
     }

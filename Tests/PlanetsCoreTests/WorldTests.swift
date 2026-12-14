@@ -537,3 +537,145 @@ private func permutations(_ ids: [WindowID]) -> [[WindowID]] {
         permutations(Array(ids[..<i] + ids[(i + 1)...])).map { [ids[i]] + $0 }
     }
 }
+
+@Suite struct DwindleLayoutTests {
+    private func display(_ width: Int, _ height: Int) -> Monitor {
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        return Monitor(id: 1, name: "Main", frame: rect, visibleFrame: rect, isMain: true)
+    }
+
+    private func open(_ count: WindowID, width: Int = 1440, height: Int = 900) -> World {
+        var w = World(workspaceNames: ["1"])
+        w.setMonitors([display(width, height)])
+        for id in 1...count { w.addWindow(candidate(id)); w.noteFocus(id) }
+        return w
+    }
+
+    @Test func localFoldsBorrowSpaceAndUndoInReverseOrder() {
+        var w = open(5)
+        var previous = [Workspace.Arrangement]()
+        let five = placed(w)
+        for id: WindowID in [6, 7, 8] {
+            previous.append(w.focusedWorkspace!.arrangement)
+            w.addWindow(candidate(id))
+            w.noteFocus(id)
+            let frames = placed(w)
+            #expect(frames[1] == five[1])
+            #expect(frames.count == Int(id))
+            for value in frames.values {
+                guard case .frame(let frame) = value else { Issue.record("Missing tile"); continue }
+                #expect(frame.width >= 320 && frame.height >= 200)
+            }
+        }
+        #expect(placed(w)[2] == .frame(CGRect(x: 725, y: 10, width: 705, height: 250)))
+        #expect(placed(w)[8] == .frame(CGRect(x: 1083, y: 690, width: 347, height: 200)))
+        for id: WindowID in [8, 7, 6] {
+            w.removeWindow(id)
+            #expect(w.focusedWorkspace?.arrangement == previous.removeLast())
+        }
+        #expect(placed(w) == five)
+    }
+
+    @Test func closingAnOlderCornerKeepsTheOtherColumnStill() {
+        var w = open(8)
+        w.removeWindow(8)
+        w.removeWindow(7)
+        let six = placed(w)
+        w.removeWindow(3)
+        #expect(w.focusedWorkspace?.tiled == [1, 2, 5, 4, 6])
+        for id: WindowID in [1, 2, 4, 6] { #expect(placed(w)[id] == six[id]) }
+        #expect(placed(w)[5] == .frame(CGRect(x: 725, y: 455, width: 348, height: 435)))
+        w.removeWindow(6)
+        w.removeWindow(5)
+        #expect(placed(w)[1] == .frame(CGRect(x: 10, y: 10, width: 830, height: 880)))
+        #expect(placed(w)[4] == .frame(CGRect(x: 850, y: 455, width: 580, height: 435)))
+        w.removeWindow(4)
+        #expect(placed(w) == placed(open(2)))
+    }
+
+    @Test func closingRespectsManualDividersAndLearnedMinimums() {
+        var w = open(6)
+        w.resize(1, .width, by: -35)
+        let before = placed(w)[1]
+        for id: WindowID in [3, 6, 5, 4] { w.removeWindow(id) }
+        #expect(placed(w)[1] == before)
+
+        w = open(6)
+        w.resize(3, .width, by: 12)
+        w.removeWindow(3)
+        #expect(placed(w)[4] == .frame(CGRect(x: 725, y: 455, width: 705, height: 213)))
+
+        w = open(6)
+        w.noteMinimumSize(2, CGSize(width: 700, height: 200))
+        for id: WindowID in [3, 6, 5] { w.removeWindow(id) }
+        #expect(placed(w)[2] == .frame(CGRect(x: 730, y: 10, width: 700, height: 435)))
+    }
+
+    @Test func overflowCanBeFocusedAndRefillsVacancies() {
+        var w = open(8, width: 1280, height: 800)
+        let frames = placed(w)
+        #expect(frames[6] == .hidden && frames[7] == .hidden)
+        #expect(w.focusedWorkspace?.windows.count == 8)
+        w.noteFocus(6)
+        #expect(placed(w)[6] == frames[8])
+        #expect(placed(w)[8] == .hidden)
+        w.removeWindow(3)
+        #expect(placed(w)[8] == frames[3])
+        #expect(w.focusCycle(forward: true) == .window(7))
+        #expect(placed(w)[7] == frames[8])
+        w.removeWindow(6)
+        w.removeWindow(7)
+        #expect(w.focusedWorkspace?.shelved.isEmpty == true)
+        #expect(Set(w.focusedWorkspace!.tiled) == Set(w.windows.keys))
+    }
+
+    @Test func resizingTheDisplayKeepsFocusAndBringsBackHiddenTiles() {
+        var w = open(6)
+        w.setMonitors([display(640, 390)])
+        #expect(w.focusedWorkspace?.tiled == [6])
+        #expect(w.focusedWindow == 6)
+        w.setMonitors([display(2560, 1600)])
+        #expect(w.focusedWorkspace?.shelved.isEmpty == true)
+        #expect(Set(w.focusedWorkspace!.tiled) == Set(w.windows.keys))
+        w = open(2)
+        w.setMonitors([display(900, 1440)])
+        #expect(placed(w)[1] == .frame(CGRect(x: 10, y: 10, width: 880, height: 705)))
+    }
+
+    @Test func closingAfterATabReplacementNeverRestoresTheOldID() {
+        var w = open(6)
+        w.replaceWindow(3, with: candidate(9))
+        w.removeWindow(6)
+        #expect(Set(w.focusedWorkspace!.tiled) == [1, 2, 4, 5, 9])
+        #expect(placed(w)[3] == nil)
+    }
+
+    @Test func savedTilesAndShelfSurviveOutOfOrderRestoration() throws {
+        let original = open(8, width: 1280, height: 800)
+        let data = try JSONEncoder().encode(original.focusedWorkspace!.arrangement)
+        let saved = try JSONDecoder().decode(Workspace.Arrangement.self, from: data)
+        for order: [WindowID] in [[6, 7, 8, 5, 1, 2, 3, 4], [4, 2, 1, 3, 7, 5, 8, 6]] {
+            var w = World(workspaceNames: ["1"])
+            w.setMonitors([display(1280, 800)])
+            for id in order {
+                let slot = saved.slot(of: id, among: w.focusedWorkspace!.tiled, workspace: "1")
+                w.addWindow(candidate(id), slot: slot)
+            }
+            #expect(w.focusedWorkspace?.arrangement == saved)
+            #expect(placed(w) == placed(original))
+        }
+    }
+
+    @Test func anOlderAutomaticArrangementCanFoldOnTheNextOpen() {
+        var w = World(workspaceNames: ["1"])
+        w.setMonitors([display(1440, 900)])
+        let saved = Workspace.Arrangement(tree: DwindleNode(windows: [1, 2, 3, 4, 5]))
+        for id: WindowID in [1, 2, 3, 4, 5] {
+            let slot = saved.slot(of: id, among: w.focusedWorkspace!.tiled, workspace: "1")
+            w.addWindow(candidate(id), slot: slot)
+        }
+        w.noteFocus(5)
+        w.addWindow(candidate(6))
+        #expect(placed(w) == placed(open(6)))
+    }
+}
