@@ -31,7 +31,7 @@ Hold **Option** to navigate. Add **Shift** to move the focused window.
 | 1–9 | Go to workspace | Send window there |
 | H&nbsp;J&nbsp;K&nbsp;L | Focus left, down, up, right | Swap in that direction |
 
-Press **⌥B** to open the menu. **Find Window** lists windows across workspaces, including hidden and minimized ones.
+Press **⌥B** to open the menu. Choose **Find Window…** to search by app or title across workspaces, including hidden and minimized windows.
 
 When another split would make the tiles too small, Planets puts the focused window on the shelf and gives its space to the new window. Close the new window to bring the previous one back, or select a window marked **On shelf** in **Find Window**.
 

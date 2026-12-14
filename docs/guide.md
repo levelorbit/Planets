@@ -6,7 +6,11 @@ Planets checks for updates daily. When an update is ready, Planets waits for a m
 
 ## If a window goes missing
 
-Press **⌥B** and choose **Find Window**. Look under **Other Windows** for panels outside the layout, including settings windows from menu bar apps. Selecting an off-screen panel brings it back into view.
+Press **⌥B** and choose **Find Window…**. Type part of an app name or window title. You can combine words, such as `Safari docs`. The number on the right shows the workspace. Use **↑** and **↓** to select a result and **Return** to open it, or click the result.
+
+When more than five windows span several apps, select an app to see its windows, or type to search across apps immediately. Click the magnifying glass to filter by workspace. **Page Up** and **Page Down** move five rows at a time. **Esc** clears the search, goes back to the app list, or closes the finder.
+
+Hidden and minimized windows appear here too. Planets also looks for panels outside the layout, including settings windows from menu bar apps. Selecting an off-screen panel brings it back into view.
 
 Planets keeps windows from inactive workspaces off-screen. If you force quit Planets, reopen it and choose **Quit Planets** from the menu to bring them back.
 

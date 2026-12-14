@@ -3,77 +3,116 @@ import PlanetsCore
 
 @MainActor
 enum WindowFinder {
-    struct Entry: Sendable {
-        var id: WindowID
+    struct Entry: Sendable, Equatable {
+        var id: WindowID?
         var pid: pid_t
         var app: String
         var title: String
+        var workspace: String = ""
         var state: String = ""
 
         var label: String { title.isEmpty || title == app ? app : "\(app) — \(title)" }
+
+        var description: String {
+            [label, state, workspace.isEmpty ? "" : "Workspace \(workspace)"].filter { !$0.isEmpty }.joined(separator: ", ")
+        }
+
+        var displayTitle: String {
+            let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            for separator in [" — ", " - ", " – "] {
+                guard let range = text.range(of: separator + app, options: .backwards) else { continue }
+                let suffix = text[range.upperBound...]
+                guard suffix.isEmpty || suffix.hasPrefix(separator) || suffix.hasPrefix(" (") else { continue }
+                return String(text[..<range.lowerBound]) + suffix
+            }
+            return text.isEmpty ? app : text
+        }
     }
 
-    static func item(for manager: WindowManager) -> NSMenuItem {
-        let item = NSMenuItem(title: "Find Window", action: nil, keyEquivalent: "")
-        let menu = NSMenu()
-        item.submenu = menu
+    nonisolated static let visibleRows = 5
+
+    enum Row: Equatable {
+        case window(Entry)
+        case group(app: String, pid: pid_t, count: Int)
+
+        var app: String {
+            switch self {
+            case .window(let entry): entry.app
+            case .group(let name, _, _): name
+            }
+        }
+    }
+
+    nonisolated static func rows(_ entries: [Entry], query: String, app: String? = nil, workspace: String? = nil) -> [Row] {
+        let scoped = entries.filter { (app == nil || $0.app == app) && (workspace == nil || $0.workspace == workspace) }
+        guard app == nil, scoped.count > visibleRows, query.allSatisfy(\.isWhitespace) else {
+            return filter(scoped, query: query).map(Row.window)
+        }
+        let groups = Dictionary(grouping: scoped, by: \.app)
+        guard groups.count > 1 else { return scoped.map(Row.window) }
+        return groups.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.compactMap { name in
+            guard let windows = groups[name], let first = windows.first else { return nil }
+            if windows.count == 1 { return .window(first) }
+            return .group(app: name, pid: first.pid, count: windows.count)
+        }
+    }
+
+    nonisolated static func filter(_ entries: [Entry], query: String) -> [Entry] {
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !terms.isEmpty else { return entries }
+        var exact: [Entry] = []
+        var matches: [Entry] = []
+        let phrase = terms.joined(separator: " ")
+        for entry in entries {
+            let text = entry.description
+            guard terms.allSatisfy({ text.localizedStandardContains($0) }) else { continue }
+            if entry.displayTitle.compare(phrase, options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == .orderedSame {
+                exact.append(entry)
+            } else {
+                matches.append(entry)
+            }
+        }
+        return exact + matches
+    }
+
+    static func entries(for manager: WindowManager) -> [Entry] {
         var entries = manager.world.windows.values.map { window in
             let shelved = manager.world.workspaces[window.workspace]?.shelved.contains(window.id) == true
-            let state = shelved ? "\(window.workspace) · On shelf" : window.workspace
-            return Entry(id: window.id, pid: window.pid, app: window.appName, title: window.title, state: state)
+            return Entry(id: window.id, pid: window.pid, app: window.appName, title: window.title,
+                         workspace: window.workspace, state: shelved ? "On shelf" : "")
         }
         for (id, window) in manager.fullScreenWindows {
-            entries.append(Entry(id: id, pid: window.pid, app: window.appName, title: window.title, state: "\(window.workspace) · Full screen"))
+            entries.append(Entry(id: id, pid: window.pid, app: window.appName, title: window.title,
+                                 workspace: window.workspace, state: "Full screen"))
         }
         for (id, window) in manager.awayWindows {
             let reason = window.reason == .minimized ? "Minimised" : "Hidden"
-            entries.append(Entry(id: id, pid: window.pid, app: window.appName, title: window.title, state: "\(window.workspace) · \(reason)"))
+            entries.append(Entry(id: id, pid: window.pid, app: window.appName, title: window.title,
+                                 workspace: window.workspace, state: reason))
         }
-        append(entries, to: menu, manager: manager)
-        let known = Set(entries.map(\.id))
         let config = manager.config
         let listed = Set(entries.map(\.pid))
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && app.isHidden && !listed.contains(app.processIdentifier) {
             guard let name = app.localizedName, config.manages(bundleID: app.bundleIdentifier, appName: name),
                   config.rule(bundleID: app.bundleIdentifier, appName: name, title: "")?.ignore != true else { continue }
-            let hidden = MenuTarget.item(name) {
-                app.unhide()
-                app.activate()
-            }
-            hidden.badge = NSMenuItemBadge(string: "Hidden")
-            menu.addItem(hidden)
+            entries.append(Entry(id: nil, pid: app.processIdentifier, app: name, title: "", state: "Hidden"))
         }
-        let loading = NSMenuItem(title: "Looking for other windows…", action: nil, keyEquivalent: "")
-        menu.addItem(loading)
-        Task { [weak item, weak menu, weak manager] in
-            let other = await Task.detached(priority: .userInitiated) { discover(excluding: known, config: config) }.value
-            guard let menu, let manager else { return }
-            menu.removeItem(loading)
-            if !other.isEmpty {
-                item?.badge = NSMenuItemBadge(string: "\(other.count) other")
-                menu.addItem(.sectionHeader(title: "Other Windows"))
-                append(other, to: menu, manager: manager)
-            } else if menu.items.isEmpty {
-                menu.addItem(.sectionHeader(title: "No windows found"))
-            }
+        return entries.sorted {
+            if $0.state.isEmpty != $1.state.isEmpty { return !$0.state.isEmpty }
+            return $0.label.localizedStandardCompare($1.label) == .orderedAscending
         }
-        return item
     }
 
-    private static func append(_ entries: [Entry], to menu: NSMenu, manager: WindowManager) {
-        for entry in entries.sorted(by: { $0.label.localizedStandardCompare($1.label) == .orderedAscending }) {
-            let item = MenuTarget.item(String(entry.label.prefix(64))) { [weak manager] in
-                guard let manager else { return }
-                if manager.awayWindows[entry.id] != nil { manager.restore(entry.id) }
-                else if manager.world.windows[entry.id] != nil || manager.fullScreenWindows[entry.id] != nil { manager.activate(entry.id) }
-                else { reveal(entry) }
-            }
-            item.image = NSRunningApplication(processIdentifier: entry.pid)?.icon?.copy() as? NSImage
-            item.image?.size = NSSize(width: 16, height: 16)
-            if !entry.state.isEmpty { item.badge = NSMenuItemBadge(string: entry.state) }
-            item.setAccessibilityLabel(entry.label)
-            menu.addItem(item)
+    static func open(_ entry: Entry, manager: WindowManager) {
+        guard let id = entry.id else {
+            let app = NSRunningApplication(processIdentifier: entry.pid)
+            app?.unhide()
+            app?.activate()
+            return
         }
+        if manager.awayWindows[id] != nil { manager.restore(id) }
+        else if manager.world.windows[id] != nil || manager.fullScreenWindows[id] != nil { manager.activate(id) }
+        else { reveal(entry) }
     }
 
     nonisolated static func discover(excluding known: Set<WindowID>, config: Config, onlyPID: pid_t? = nil) -> [Entry] {

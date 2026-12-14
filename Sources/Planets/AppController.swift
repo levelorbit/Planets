@@ -332,7 +332,17 @@ final class AppController {
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         if coreStarted, wm.isEnabled {
             for item in workspaceItems() { menu.addItem(item) }
-            menu.addItem(WindowFinder.item(for: wm))
+            let find = MenuTarget.item("Find Window…") { [weak self] in
+                guard let self else { return }
+                self.statusItem.showFinder(for: self.wm)
+            }
+            find.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+            if !wm.awayWindows.isEmpty {
+                let reasons = Set(wm.awayWindows.values.map(\.reason))
+                let label = reasons.count > 1 ? "Put away" : reasons.contains(.minimized) ? "Minimised" : "Hidden"
+                find.badge = NSMenuItemBadge(string: "\(wm.awayWindows.count) \(label)")
+            }
+            menu.addItem(find)
             if wm.world.workspaces[World.scratchpad]?.isEmpty == false {
                 let pad = MenuTarget.item(wm.world.scratchpadMonitor == nil ? "Show Scratchpad" : "Hide Scratchpad") { [weak self] in self?.perform(.scratchpad(.toggle)) }
                 showShortcut(for: .scratchpad(.toggle), on: pad)
@@ -382,19 +392,11 @@ final class AppController {
             let apps = (fullScreen.map { WorkspaceMenu.Row.App(pid: $0.window.pid, name: $0.window.appName) }
                 + windows.compactMap { id in world.windows[id].map { WorkspaceMenu.Row.App(pid: $0.pid, name: $0.appName) } })
                 .filter { seen.insert($0.pid).inserted }
-            let rowsAway = away.map { entry in
-                let minimized = entry.window.reason == .minimized
-                return WorkspaceMenu.Row.Away(id: entry.id, pid: entry.window.pid, title: entry.title, isMinimized: minimized)
-            }
-            rows.append(.init(
-                name: name, apps: apps, isCurrent: current, away: rowsAway
-            ))
+            rows.append(.init(name: name, apps: apps, isCurrent: current, hasAway: !away.isEmpty))
         }
-        return WorkspaceMenu.items(rows, choose: { [weak self] name in
+        return WorkspaceMenu.items(rows) { [weak self] name in
             self?.perform(.workspace(.named(name)))
-        }, restore: { [weak self] id in
-            self?.wm.restore(id)
-        })
+        }
     }
 
     private func putAway(on name: String) -> [(id: WindowID, window: WindowManager.AwayWindow, title: String)] {

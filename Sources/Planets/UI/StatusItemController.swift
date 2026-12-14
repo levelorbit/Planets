@@ -3,7 +3,7 @@ import os
 import PlanetsCore
 
 @MainActor
-final class StatusItemController: NSObject, NSMenuDelegate {
+final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     struct Model: Equatable {
         struct Chip: Equatable {
             var name: String
@@ -105,12 +105,36 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
+    private let finder = NSPopover()
+
+    func showFinder(for manager: WindowManager) {
+        guard let button = item?.button else { return }
+        let search = WindowSearch(entries: WindowFinder.entries(for: manager)) { [weak manager] entry in
+            if let manager { WindowFinder.open(entry, manager: manager) }
+        }
+        finder.delegate = self
+        finder.animates = false
+        finder.behavior = .transient
+        finder.contentViewController = search
+        search.loadViewIfNeeded()
+        finder.contentSize = search.preferredContentSize
+        search.popover = finder
+        finder.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        search.discover(config: manager.config)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        finder.contentViewController = nil
+    }
+
     private var menuIsOpen = false
     private var menuClosedAt: ContinuousClock.Instant?
     nonisolated private static let openMenu = OSAllocatedUnfairLock<Unchecked<NSMenu>?>(initialState: nil)
 
     func toggleMenu(pressedAt: ContinuousClock.Instant = .now) {
-        if menuIsOpen {
+        if finder.isShown {
+            finder.close()
+        } else if menuIsOpen {
             item?.menu?.cancelTracking()
         } else if menuClosedAt.map({ pressedAt >= $0 }) ?? true {
             item?.button?.performClick(nil)
@@ -129,6 +153,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        finder.close()
         menuIsOpen = true
         let entry = Unchecked(menu)
         Self.openMenu.withLock { $0 = entry }
