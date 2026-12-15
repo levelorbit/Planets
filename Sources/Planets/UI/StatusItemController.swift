@@ -120,12 +120,19 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     private let finder = NSPopover()
+    nonisolated private static let finderOpen = OSAllocatedUnfairLock(initialState: false)
+
+    func dismissFinder() {
+        if finder.isShown { finder.close() }
+    }
 
     func showFinder(for manager: WindowManager) {
-        let search = WindowSearch(entries: WindowFinder.entries(for: manager)) { [weak manager] entry in
+        guard let button = item?.button else { return }
+        let visibility = WindowVisibility.snapshot(screens: manager.world.monitors.map(\.visibleFrame))
+        let entries = WindowFinder.entries(for: manager, visibility: visibility)
+        let search = WindowSearch(entries: entries, current: manager.world.focusedWorkspaceName) { [weak manager] entry in
             if let manager { WindowFinder.open(entry, manager: manager) }
         }
-        guard let button = item?.button else { return }
         finder.delegate = self
         finder.animates = false
         finder.behavior = .transient
@@ -134,10 +141,13 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         finder.contentSize = search.preferredContentSize
         search.popover = finder
         finder.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        search.discover(config: manager.config)
+        let shown = finder.isShown
+        Self.finderOpen.withLock { $0 = shown }
+        search.discover(config: manager.config, visibility: visibility)
     }
 
     func popoverDidClose(_ notification: Notification) {
+        Self.finderOpen.withLock { $0 = false }
         finder.contentViewController = nil
     }
 
@@ -165,7 +175,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     nonisolated static var isTrackingMenu: Bool {
-        openMenu.withLock { $0 != nil }
+        openMenu.withLock { $0 != nil } || finderOpen.withLock { $0 }
     }
 
     nonisolated static func closeOpenMenu() -> Bool {

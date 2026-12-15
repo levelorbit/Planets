@@ -183,6 +183,7 @@ final class AppController {
     }
 
     private func mouseMovedForFocus() {
+        guard !StatusItemController.isTrackingMenu else { return }
         let now = ContinuousClock.now
         guard now - lastMouseFocusCheck > .milliseconds(40), NSEvent.pressedMouseButtons == 0 else { return }
         lastMouseFocusCheck = now
@@ -241,7 +242,9 @@ final class AppController {
     private func handle(_ event: InputTap.Event, at pressed: ContinuousClock.Instant) {
         switch event {
         case .command(.menuBar): statusItem.toggleMenu(pressedAt: pressed)
-        case .command(let command): perform(command)
+        case .command(let command):
+            statusItem.dismissFinder()
+            perform(command)
         case .dragBegan(let id, let point): wm.dragBegan(id, at: point)
         case .dragMoved(let id, let point): wm.dragMoved(id, to: point)
         case .dragEnded(let id, let point): wm.dragEnded(id, at: point)

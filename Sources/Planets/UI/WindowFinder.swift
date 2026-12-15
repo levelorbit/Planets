@@ -3,18 +3,36 @@ import PlanetsCore
 
 @MainActor
 enum WindowFinder {
+    enum State: String, Sendable {
+        case normal = ""
+        case minimized = "Minimised"
+        case hidden = "Hidden"
+        case covered = "Covered"
+        case offscreen = "Off screen"
+        case shelved = "On shelf"
+        case scratchpad = "Scratchpad"
+        case fullScreen = "Full screen"
+
+        var outOfSight: Bool {
+            switch self {
+            case .normal, .fullScreen: false
+            case .minimized, .hidden, .covered, .offscreen, .shelved, .scratchpad: true
+            }
+        }
+    }
+
     struct Entry: Sendable, Equatable {
         var id: WindowID?
         var pid: pid_t
         var app: String
         var title: String
         var workspace: String = ""
-        var state: String = ""
+        var state: State = .normal
 
         var label: String { title.isEmpty || title == app ? app : "\(app) — \(title)" }
 
         var description: String {
-            [label, state, workspace.isEmpty ? "" : "Workspace \(workspace)"].filter { !$0.isEmpty }.joined(separator: ", ")
+            [label, state.rawValue, workspace.isEmpty ? "" : "Workspace \(workspace)"].filter { !$0.isEmpty }.joined(separator: ", ")
         }
 
         var displayTitle: String {
@@ -29,34 +47,6 @@ enum WindowFinder {
         }
     }
 
-    nonisolated static let visibleRows = 5
-
-    enum Row: Equatable {
-        case window(Entry)
-        case group(app: String, pid: pid_t, count: Int)
-
-        var app: String {
-            switch self {
-            case .window(let entry): entry.app
-            case .group(let name, _, _): name
-            }
-        }
-    }
-
-    nonisolated static func rows(_ entries: [Entry], query: String, app: String? = nil, workspace: String? = nil) -> [Row] {
-        let scoped = entries.filter { (app == nil || $0.app == app) && (workspace == nil || $0.workspace == workspace) }
-        guard app == nil, scoped.count > visibleRows, query.allSatisfy(\.isWhitespace) else {
-            return filter(scoped, query: query).map(Row.window)
-        }
-        let groups = Dictionary(grouping: scoped, by: \.app)
-        guard groups.count > 1 else { return scoped.map(Row.window) }
-        return groups.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.compactMap { name in
-            guard let windows = groups[name], let first = windows.first else { return nil }
-            if windows.count == 1 { return .window(first) }
-            return .group(app: name, pid: first.pid, count: windows.count)
-        }
-    }
-
     nonisolated static func filter(_ entries: [Entry], query: String) -> [Entry] {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !terms.isEmpty else { return entries }
@@ -64,7 +54,7 @@ enum WindowFinder {
         var matches: [Entry] = []
         let phrase = terms.joined(separator: " ")
         for entry in entries {
-            let text = entry.description
+            let text = entry.description + (entry.state == .minimized ? " minimized" : "")
             guard terms.allSatisfy({ text.localizedStandardContains($0) }) else { continue }
             if entry.displayTitle.compare(phrase, options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == .orderedSame {
                 exact.append(entry)
@@ -79,19 +69,23 @@ enum WindowFinder {
         var entries = manager.world.windows.values.map { window in
             let shelved = manager.world.workspaces[window.workspace]?.shelved.contains(window.id) == true
             return Entry(id: window.id, pid: window.pid, app: window.appName, title: window.title,
-                         workspace: window.workspace, state: shelved ? "On shelf" : "")
+                         workspace: window.workspace, state: shelved ? .shelved : .normal)
         }
         for (id, window) in manager.fullScreenWindows {
             entries.append(Entry(id: id, pid: window.pid, app: window.appName, title: window.title,
-                                 workspace: window.workspace, state: "Full screen"))
+                                 workspace: window.workspace, state: .fullScreen))
         }
         return entries
     }
 
-    static func entries(for manager: WindowManager) -> [Entry] {
+    static func entries(for manager: WindowManager, visibility: WindowVisibility) -> [Entry] {
         var entries = managedEntries(for: manager)
+        for i in entries.indices where entries[i].state == .normal {
+            guard let id = entries[i].id, let window = manager.world.windows[id] else { continue }
+            entries[i].state = visibility.state(of: window, in: manager.world, parked: manager.isParked(id))
+        }
         for (id, window) in manager.awayWindows {
-            let reason = window.reason == .minimized ? "Minimised" : "Hidden"
+            let reason: State = window.reason == .minimized ? .minimized : .hidden
             entries.append(Entry(id: id, pid: window.pid, app: window.appName, title: window.title,
                                  workspace: window.workspace, state: reason))
         }
@@ -100,10 +94,18 @@ enum WindowFinder {
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && app.isHidden && !listed.contains(app.processIdentifier) {
             guard let name = app.localizedName, config.manages(bundleID: app.bundleIdentifier, appName: name),
                   config.rule(bundleID: app.bundleIdentifier, appName: name, title: "")?.ignore != true else { continue }
-            entries.append(Entry(id: nil, pid: app.processIdentifier, app: name, title: "", state: "Hidden"))
+            entries.append(Entry(id: nil, pid: app.processIdentifier, app: name, title: "", state: .hidden))
         }
+        return ordered(entries, workspaces: manager.world.workspaceOrder)
+    }
+
+    nonisolated static func ordered(_ entries: [Entry], workspaces: [String]) -> [Entry] {
+        let remaining = Set(entries.map(\.workspace)).subtracting(workspaces).subtracting([""])
+        let order = workspaces + remaining.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let ranks = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
         return entries.sorted {
-            if $0.state.isEmpty != $1.state.isEmpty { return !$0.state.isEmpty }
+            if $0.workspace != $1.workspace { return ranks[$0.workspace, default: .max] < ranks[$1.workspace, default: .max] }
+            if $0.state.outOfSight != $1.state.outOfSight { return $0.state.outOfSight }
             return $0.label.localizedStandardCompare($1.label) == .orderedAscending
         }
     }
@@ -120,7 +122,7 @@ enum WindowFinder {
         else { reveal(entry) }
     }
 
-    nonisolated static func discover(excluding known: Set<WindowID>, config: Config, onlyPID: pid_t? = nil) -> [Entry] {
+    nonisolated static func discover(excluding known: Set<WindowID>, config: Config, visibility: WindowVisibility = .init(screens: [], frontToBack: []), onlyPID: pid_t? = nil) -> [Entry] {
         guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
         var candidates: [pid_t: Set<WindowID>] = [:]
         for info in list {
@@ -144,7 +146,10 @@ enum WindowFinder {
                 let title = window.string(kAXTitleAttribute) ?? ""
                 guard config.rule(bundleID: app.bundleIdentifier, appName: name, title: title)?.ignore != true,
                       isUserWindow(window, title: title) else { continue }
-                let state = window.bool(kAXMinimizedAttribute) == true ? "Minimised" : app.isHidden ? "Hidden" : ""
+                let state: State
+                if window.bool(kAXMinimizedAttribute) == true { state = .minimized }
+                else if app.isHidden { state = .hidden }
+                else { state = visibility.state(of: id, fallback: window.frame) }
                 entries.append(Entry(id: id, pid: pid, app: name, title: title, state: state))
             }
         }

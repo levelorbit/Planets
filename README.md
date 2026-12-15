@@ -37,7 +37,7 @@ Drag a row by its six-dot handle, number, or title to reorder workspaces. You ca
 
 Click an app icon to focus that window or drag the icon to move just that window. Press **Esc** to cancel. After a move, click **Undo** or press **⌘Z** while Undo is visible.
 
-Choose **Find Window…** to search by app or title across workspaces, including hidden and minimized windows.
+Choose **Find Window…** to see windows that are covered, minimized, hidden, or off screen. Select a window to bring it back. Type an app or title to search across workspaces, or choose **All windows** to browse.
 
 When another split would make the tiles too small, Planets puts the focused window on the shelf and gives its space to the new window. Close the new window to bring the previous one back, or select a window marked **On shelf** in **Find Window**.
 
