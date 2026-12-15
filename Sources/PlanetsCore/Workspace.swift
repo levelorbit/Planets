@@ -3,7 +3,7 @@ import CoreGraphics
 public struct LayoutSettings: Equatable, Sendable {
     public var innerGap: CGFloat = 10
     public var outerGap: CGFloat = 10
-    public var smartGaps: Bool = false
+    public var smartGaps: Bool = true
 
     public init() {}
 }

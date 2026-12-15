@@ -92,14 +92,16 @@ private let screen = CGRect(x: 0, y: 0, width: 1000, height: 600)
         #expect(placed[1] == .frame(CGRect(x: 0, y: 0, width: 500, height: 600)))
     }
 
-    @Test func gapsAndSmartGaps() {
+    @Test func smartGapsOnlyRemoveTheOuterGapForASingleTile() {
         var s = LayoutSettings()
-        s.innerGap = 10
         s.outerGap = 20
         let one = workspace([1])
-        #expect(one.placements(in: screen, settings: s)[1] == .frame(CGRect(x: 20, y: 20, width: 960, height: 560)))
-        s.smartGaps = true
         #expect(one.placements(in: screen, settings: s)[1] == .frame(screen))
+        let two = workspace([1, 2]).placements(in: screen, settings: s)
+        #expect(two[1] == .frame(CGRect(x: 20, y: 20, width: 475, height: 560)))
+        #expect(two[2] == .frame(CGRect(x: 505, y: 20, width: 475, height: 560)))
+        s.smartGaps = false
+        #expect(one.placements(in: screen, settings: s)[1] == .frame(CGRect(x: 20, y: 20, width: 960, height: 560)))
     }
 }
 

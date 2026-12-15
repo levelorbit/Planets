@@ -45,6 +45,8 @@ When another split would make the tiles too small, Planets puts the focused wind
 
 Choose **Settings → Open Config** from the menu. Planets reloads `~/.config/planets/planets.toml` when you save.
 
+A single tiled window fills the available space by default. Gaps return when a second window tiles. Set `smart_gaps = false` alongside your gap settings to keep the outer gap even with one tile.
+
 To open new Mail windows on workspace 2, add this at the end of the file.
 
 ```toml

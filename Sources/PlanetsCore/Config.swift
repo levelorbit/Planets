@@ -403,6 +403,9 @@ extension Config {
         # Space between windows (0 for no gaps)
         gaps = 10
 
+        # Let a single tiled window fill the available space
+        smart_gaps = true
+
         # Apps Planets should leave alone, e.g. ["Finder", "Music"]
         ignore = []
 

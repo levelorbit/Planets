@@ -57,6 +57,12 @@ import Testing
         #expect(config == Config())
     }
 
+    @Test func smartGapsRespectExistingSettings() throws {
+        #expect(try Config.parse("gaps = 10").config.layout.smartGaps)
+        #expect(try !Config.parse("smart_gaps = false").config.layout.smartGaps)
+        #expect(try !Config.parse("[tiling]\nsmart_gaps = false").config.layout.smartGaps)
+    }
+
     @Test func modChangesEveryDefaultBinding() throws {
         let (config, _) = try Config.parse("[general]\nmod = \"control+option\"")
         let focusLeft = config.bindings.first { $0.command == .focus(.left) }
