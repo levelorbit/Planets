@@ -30,6 +30,7 @@ final class WindowManager {
     private var passes = 0
     private var parked: Set<WindowID> = []
     private var pendingParks: [WindowID: FrameOp] = [:]
+    private var parkingPass: [WindowID: Int] = [:]
     private var handoff: Task<Void, Never>?
     private var arrivals: WorkspaceHandoff?
     private var focusOnArrival: String?
@@ -135,6 +136,7 @@ final class WindowManager {
     private static let opening: Duration = .seconds(2)
 
     private var focusIntent: (id: WindowID?, deadline: ContinuousClock.Instant)?
+    private var focusRequest: FocusRequest?
     private var pendingReveal: (id: WindowID, previous: WindowID?, work: DispatchWorkItem)?
 
     private var pendingChange: Change = []
@@ -194,11 +196,13 @@ final class WindowManager {
 
     func restoreAllWindows() {
         Spaces.cancel()
+        cancelPendingFocus()
         focusOnArrival = nil
         handoff?.cancel()
         handoff = nil
         arrivals = nil
         pendingParks.removeAll()
+        parkingPass.removeAll()
         press = nil
         nativeDrag = nil
         for pending in deferredWindows.values { pending.task.cancel() }
@@ -213,7 +217,7 @@ final class WindowManager {
             let size = CGSize(width: min(window.frame.width, area.width * 0.8), height: min(window.frame.height, area.height * 0.8))
             let origin = CGPoint(x: area.midX - size.width / 2 + offset, y: area.midY - size.height / 2 + offset)
             offset = (offset + 28).truncatingRemainder(dividingBy: 280)
-            batches[window.pid, default: []].append(FrameOp(id: id, frame: CGRect(origin: origin, size: size).integralized, park: false))
+            batches[window.pid, default: []].append(FrameOp(id: id, frame: CGRect(origin: origin, size: size).integralized, kind: .layout))
         }
         for (pid, ops) in batches {
             guard let observer = observers[pid] else { continue }
@@ -898,8 +902,17 @@ final class WindowManager {
         notify(.all)
     }
 
+    private func cancelPendingFocus() {
+        focusRequest?.cancel()
+        focusRequest = nil
+        focusIntent = nil
+        pendingReveal?.work.cancel()
+        pendingReveal = nil
+    }
+
     private func osFocused(_ id: WindowID) {
         guard let window = world.windows[id] else { return }
+        if focusOnArrival != nil, !world.isVisible(window.workspace) { return }
         let now = ContinuousClock.now
         if let since = placedAway.removeValue(forKey: id), now - since < .seconds(10), !world.isVisible(window.workspace) {
             trace("\(window.appName) came forward on workspace \(window.workspace) as it opened; staying")
@@ -1372,7 +1385,7 @@ final class WindowManager {
         }
         dragInFlight = true
         let frame = CGRect(origin: origin, size: window.frame.size)
-        observer.apply([FrameOp(id: drag.id, frame: frame, park: true)]) { [weak self] _ in
+        observer.apply([FrameOp(id: drag.id, frame: frame, kind: .move)]) { [weak self] _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
@@ -1396,7 +1409,7 @@ final class WindowManager {
             let origin = CGPoint(x: drag.origin.x + point.x - drag.grab.x, y: drag.origin.y + point.y - drag.grab.y)
             let frame = CGRect(origin: origin, size: window.frame.size)
             world.noteFrame(id, frame)
-            observers[window.pid]?.apply([FrameOp(id: id, frame: frame, park: true)]) { _ in }
+            observers[window.pid]?.apply([FrameOp(id: id, frame: frame, kind: .move)]) { _ in }
         }
         dragging = nil
         dragPending = nil
@@ -1423,7 +1436,8 @@ final class WindowManager {
             case .frame(let rect):
                 guard lastApplied[id] != rect || parked.contains(id) else { continue }
                 guard adjusting != id, dragging?.id != id else { continue }
-                shows[window.pid, default: []].append(FrameOp(id: id, frame: rect, park: false))
+                let kind: FrameOp.Kind = parked.contains(id) ? .reveal : .layout
+                shows[window.pid, default: []].append(FrameOp(id: id, frame: rect, kind: kind))
                 if let previous = lastApplied[id] { appliedBefore[id] = Array(((appliedBefore[id] ?? []) + [previous]).suffix(4)) }
                 lastApplied[id] = rect
                 appliedAt[id] = start
@@ -1435,7 +1449,7 @@ final class WindowManager {
                 guard !parked.contains(id) else { continue }
                 let monitor = world.workspaces[window.workspace]?.lastMonitor ?? world.focusedMonitor
                 let origin = world.parkingOrigin(for: window.frame.size, on: monitor)
-                pendingParks[id] = FrameOp(id: id, frame: CGRect(origin: origin, size: window.frame.size), park: true)
+                pendingParks[id] = FrameOp(id: id, frame: CGRect(origin: origin, size: window.frame.size), kind: .move)
                 addedParks = true
                 parked.insert(id)
                 lastApplied[id] = nil
@@ -1468,7 +1482,7 @@ final class WindowManager {
             handoff = Task { [weak self] in
                 guard let self else { return }
                 while !Task.isCancelled, ContinuousClock.now - start < .milliseconds(350) {
-                    let ready = arrival.ready(elapsed: .now - start, applied: applied, bounds: { id in
+                    let ready = arrival.ready(elapsed: .now - start, applied: applied, parking: self.parkingPass, bounds: { id in
                         var actual = CGRect.zero
                         return planets_window_bounds(id, &actual) ? actual : nil
                     }, visible: Self.windowBounds)
@@ -1482,13 +1496,14 @@ final class WindowManager {
                 let parks = Dictionary(grouping: self.pendingParks.values) { self.world.windows[$0.id]?.pid ?? 0 }
                 self.pendingParks.removeAll()
                 self.handoff = nil
-                self.apply(parks) {
+                self.apply(parks, parking: pass) {
                     self.finishSwitch()
                     let failures = parks.values.joined().map { self.escapeCounts[$0.id] ?? 0 }.min() ?? 0
                     self.scheduleParkingCheck(after: WorkspaceHandoff.parkingDelay(after: failures))
                     finished()
                     self.recheckMissingWindows(missing)
                 }
+                self.finishSwitch()
             }
         } else {
             arrivals = nil
@@ -1506,16 +1521,22 @@ final class WindowManager {
         for (pid, windows) in checks { observers[pid]?.rescan(checking: windows) }
     }
 
-    private func apply(_ batches: [pid_t: [FrameOp]], done: @escaping @MainActor () -> Void) {
+    private func apply(_ batches: [pid_t: [FrameOp]], parking: Int? = nil, done: @escaping @MainActor () -> Void) {
         guard !batches.isEmpty else { return done() }
         let group = DispatchGroup()
         for (pid, ops) in batches {
             guard let observer = observers[pid] else { continue }
+            if let parking {
+                for op in ops { parkingPass[op.id] = parking }
+            }
             group.enter()
             observer.apply(ops) { [weak self] _ in
                 DispatchQueue.main.async {
                     let finished = ContinuousClock.now
-                    for op in ops where self?.appliedAt[op.id] != nil { self?.appliedAt[op.id] = finished }
+                    for op in ops {
+                        if let parking, self?.parkingPass[op.id] == parking { self?.parkingPass[op.id] = nil }
+                        if self?.appliedAt[op.id] != nil { self?.appliedAt[op.id] = finished }
+                    }
                     group.leave()
                 }
             }
@@ -1525,8 +1546,11 @@ final class WindowManager {
 
     func focus(_ id: WindowID, raise: Bool = true) {
         guard let window = world.windows[id], let observer = observers[window.pid] else { return }
+        focusRequest?.cancel()
+        let request = FocusRequest()
+        focusRequest = request
         focusIntent = (id, .now + .milliseconds(600))
-        observer.focus(id, raise: raise)
+        observer.focus(id, raise: raise, request: request)
     }
 
     func noteCycled(to id: WindowID) {
@@ -1557,6 +1581,7 @@ final class WindowManager {
     }
 
     private func focusNothing() {
+        cancelPendingFocus()
         focusIntent = (nil, .now + .milliseconds(600))
         if !planets_activate_process(ProcessInfo.processInfo.processIdentifier) { NSApp.activate() }
     }
@@ -1890,6 +1915,7 @@ final class WindowManager {
 
     private func switchArrived() {
         Spaces.cancel()
+        cancelPendingFocus()
         focusOnArrival = nil
         guard let name = world.focusedWorkspaceName else { return }
         if let arriving = showingFullScreen[name], fullScreenWindows[arriving] != nil {
@@ -1910,6 +1936,8 @@ final class WindowManager {
 
     private func finishSwitch() {
         guard let name = focusOnArrival, handoff == nil else { return }
+        if !parkingPass.isEmpty, let workspace = world.workspaces[name],
+           workspace.tiled.count + workspace.floating.count > 1 { return }
         focusOnArrival = nil
         guard name == world.focusedWorkspaceName else { return }
         raiseArriving()

@@ -42,6 +42,39 @@ import PlanetsCore
         #expect(next.targets == [2: side, 3: main])
     }
 
+    @Test func reversingASwitchDoesNotMistakePreParkBoundsForAnArrival() {
+        var arrival = WorkspaceHandoff(incoming: [1], placed: [1: main])
+        let offscreen = CGRect(x: 1919, y: 1048, width: main.width, height: main.height)
+        func ready(_ ms: Int, _ frame: CGRect, parking: [WindowID: Int]) -> Bool {
+            arrival.ready(elapsed: .milliseconds(ms), applied: ms >= 24, parking: parking,
+                          bounds: { _ in frame }, visible: { _ in [1: frame] })
+        }
+        #expect(!ready(0, main, parking: [1: 3]))
+        #expect(!ready(24, main, parking: [1: 3]))
+        #expect(!ready(28, offscreen, parking: [:]))
+        #expect(ready(32, main, parking: [2: 4]))
+    }
+
+    @Test(arguments: 0...3)
+    func aNewSwitchStopsObsoleteFocusWork(after step: Int) {
+        let request = FocusRequest()
+        var actions: [String] = []
+        if step == 0 { request.cancel() }
+        let result = request.perform(makeMain: {
+            actions.append("main")
+            if step == 1 { request.cancel() }
+            return .success
+        }, activate: {
+            actions.append("activate")
+            if step == 2 { request.cancel() }
+        }, raise: {
+            actions.append("raise")
+            return .success
+        })
+        #expect(actions == Array(["main", "activate", "raise"].prefix(step)))
+        #expect((result != nil) == (step == 3))
+    }
+
     @Test func genuinelyLateWindowsKeepTheOutgoingWorkspaceVisible() {
         var arrival = WorkspaceHandoff(incoming: [2], placed: [2: side])
         let parked = CGRect(x: 1919, y: 1038, width: 900, height: 1030)
@@ -53,6 +86,26 @@ import PlanetsCore
         #expect(!moving)
         let settled = arrival.ready(elapsed: .milliseconds(84), applied: true, bounds: { _ in side }, visible: { _ in [:] })
         #expect(settled)
+    }
+
+    @Test func correctOriginDoesNotHideAnUnfinishedResize() {
+        var arrival = WorkspaceHandoff(incoming: [1], placed: [1: main])
+        func ready(_ ms: Int, _ width: CGFloat) -> Bool {
+            let frame = CGRect(origin: main.origin, size: CGSize(width: width, height: main.height))
+            return arrival.ready(elapsed: .milliseconds(ms), applied: true, bounds: { _ in frame }, visible: { _ in [1: frame] })
+        }
+        #expect(!ready(20, 1200))
+        #expect(!ready(70, 1500))
+        #expect(ready(74, main.width))
+    }
+
+    @Test func stableSizeCapsDoNotWaitForTheSwitchTimeout() {
+        var arrival = WorkspaceHandoff(incoming: [1], placed: [1: main])
+        let capped = CGRect(x: main.minX, y: main.minY, width: 800, height: 600)
+        let first = arrival.ready(elapsed: .milliseconds(20), applied: true, bounds: { _ in capped }, visible: { _ in [1: capped] })
+        let second = arrival.ready(elapsed: .milliseconds(70), applied: true, bounds: { _ in capped }, visible: { _ in [1: capped] })
+        #expect(!first)
+        #expect(second)
     }
 
     @Test func aMinimumSizeCanPreventAnExactMatch() {

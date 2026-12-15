@@ -20,9 +20,56 @@ enum AppEvent: Sendable {
 }
 
 struct FrameOp: Sendable {
-    var id: WindowID
-    var frame: CGRect
-    var park: Bool
+    enum Kind: Sendable { case move, layout, reveal }
+
+    let id: WindowID
+    let frame: CGRect
+    let kind: Kind
+
+    func apply(known: CGRect?, bounds: () -> CGRect?, move: (CGPoint) -> Bool, resize: (CGSize) -> Bool) -> CGRect {
+        switch kind {
+        case .move:
+            if !move(frame.origin) { _ = move(frame.origin) }
+            return CGRect(origin: frame.origin, size: known?.size ?? frame.size)
+        case .reveal:
+            let actual = bounds()
+            let current = actual ?? known
+            if current?.size.isClose(to: frame.size) == true {
+                if actual?.origin != frame.origin { _ = move(frame.origin) }
+                return CGRect(origin: frame.origin, size: current?.size ?? frame.size)
+            }
+            let accepted = resize(frame.size)
+            _ = move(frame.origin)
+            if !accepted {
+                _ = resize(frame.size)
+            } else if let after = bounds(), after.size == current?.size, after.origin == frame.origin {
+                _ = resize(frame.size)
+            }
+        case .layout:
+            let current = known == frame ? bounds() : known
+            let needsSize = current?.size != frame.size
+            let grows = current.map { frame.width > $0.width + 0.5 || frame.height > $0.height + 0.5 } ?? true
+            if needsSize, !grows { _ = resize(frame.size) }
+            if current?.origin != frame.origin || needsSize && !grows { _ = move(frame.origin) }
+            if needsSize, grows { _ = resize(frame.size) }
+        }
+        return frame
+    }
+}
+
+final class FocusRequest: Sendable {
+    private let cancelled = Mutex(false)
+    var isCurrent: Bool { cancelled.withLock { !$0 } }
+    func cancel() { cancelled.withLock { $0 = true } }
+
+    func perform(makeMain: () -> AXError, activate: () -> Void, raise: () -> AXError?) -> (AXError, AXError?)? {
+        guard isCurrent else { return nil }
+        let main = makeMain()
+        guard isCurrent else { return nil }
+        activate()
+        guard isCurrent else { return nil }
+        return (main, raise())
+    }
 }
 
 // SAFETY: Mutable fields are confined to thread; mailbox is Mutex-protected.
@@ -273,22 +320,10 @@ final class AppObserver: @unchecked Sendable {
         if enhanced { app.set("AXEnhancedUserInterface", false) }
         for op in ops {
             guard let element = windows[op.id] else { continue }
-            var current = known[op.id]
-            if current == op.frame, !op.park {
+            known[op.id] = op.apply(known: known[op.id], bounds: {
                 var actual = CGRect.zero
-                current = planets_window_bounds(op.id, &actual) ? actual : nil
-            }
-            if op.park {
-                if element.setPosition(op.frame.origin) != .success { element.setPosition(op.frame.origin) }
-                known[op.id] = CGRect(origin: op.frame.origin, size: current?.size ?? op.frame.size)
-                continue
-            }
-            let resize = current?.size != op.frame.size
-            let grows = current.map { op.frame.width > $0.width + 0.5 || op.frame.height > $0.height + 0.5 } ?? true
-            if resize, !grows { element.setSize(op.frame.size) }
-            if current?.origin != op.frame.origin || resize && !grows { element.setPosition(op.frame.origin) }
-            if resize, grows { element.setSize(op.frame.size) }
-            known[op.id] = op.frame
+                return planets_window_bounds(op.id, &actual) ? actual : nil
+            }, move: { element.setPosition($0) == .success }, resize: { element.setSize($0) == .success })
         }
         if enhanced { app.set("AXEnhancedUserInterface", true) }
         trace("ax \(appName): \(ops.count) op(s) for \(waiting.count) batch(es) took \(Self.milliseconds(since: start))")
@@ -303,18 +338,20 @@ final class AppObserver: @unchecked Sendable {
         enhanced = app.bool("AXEnhancedUserInterface") == true
     }
 
-    func focus(_ id: WindowID, raise: Bool, onMiss: (@MainActor @Sendable () -> Void)? = nil) {
+    func focus(_ id: WindowID, raise: Bool, request: FocusRequest = FocusRequest(), onMiss: (@MainActor @Sendable () -> Void)? = nil) {
         thread.perform { [self] in
             guard let element = windows[id], !stopped else {
                 if let onMiss { DispatchQueue.main.async(execute: onMiss) }
                 return
             }
-            let main = element.set(kAXMainAttribute, true)
-            if planets_front_process() != pid, app.set(kAXFrontmostAttribute, true) != .success {
+            let result = request.perform(makeMain: { element.set(kAXMainAttribute, true) }, activate: {
+                guard planets_front_process() != pid, app.set(kAXFrontmostAttribute, true) != .success else { return }
                 let pid = self.pid
-                DispatchQueue.main.async { NSRunningApplication(processIdentifier: pid)?.activate() }
-            }
-            let raised = raise ? element.perform(kAXRaiseAction) : nil
+                DispatchQueue.main.async {
+                    if request.isCurrent { NSRunningApplication(processIdentifier: pid)?.activate() }
+                }
+            }, raise: { raise ? element.perform(kAXRaiseAction) : nil })
+            guard let (main, raised) = result else { return }
             if let onMiss, main != .success, raised != .success { DispatchQueue.main.async(execute: onMiss) }
             trace("ax \(appName) focus \(id) main \(main.rawValue) raise \(raised?.rawValue ?? -1)")
         }

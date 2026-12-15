@@ -118,28 +118,58 @@ extension Lab {
             return [rect.center, rect.origin, CGPoint(x: rect.maxX, y: rect.maxY)]
         }
         var times = [Int]()
+        var sizes: [WindowID: (frame: CGSize, content: CGSize)] = [:]
+        for (index, id) in pair.enumerated() {
+            if let content = windows[index].contentView?.bounds.size { sizes[id] = (bounds(id).size, content) }
+        }
+        var resized = Set<WindowID>()
+        func sample(_ step: Int) {
+            let stack = NSApp.orderedWindows.map { WindowID($0.windowNumber) }.filter(ids.contains).map { ($0, bounds($0)) }
+            for (id, frame) in stack where area.contains(frame.center) {
+                guard let expected = sizes[id], let index = ids.firstIndex(of: id) else { continue }
+                let content = windows[index].contentView?.bounds.size
+                if frame.size != expected.frame || content != expected.content { resized.insert(id) }
+            }
+            let hits = samples.compactMap { point in stack.first { $0.1.contains(point) }?.0 }
+            if hits.count != samples.count { gaps += 1 }
+            if hits.contains(ids[2]), hits.contains(where: pair.contains) {
+                trace("mixed step \(step) \(stack) \(hits)")
+                mixed += 1
+            }
+        }
         for step in 0..<12 {
             let start = ContinuousClock.now
             let single = step.isMultiple(of: 2)
             select(single ? "2" : "1")
             let settled = await wait(0.65) {
-                let stack = NSApp.orderedWindows.map { WindowID($0.windowNumber) }.filter(ids.contains).map { ($0, bounds($0)) }
-                let hits = samples.compactMap { point in stack.first { $0.1.contains(point) }?.0 }
-                if hits.count != samples.count { gaps += 1 }
-                if hits.contains(ids[2]), hits.contains(where: pair.contains) {
-                    trace("mixed step \(step) \(stack) \(hits)")
-                    mixed += 1
-                }
+                sample(step)
                 return self.workspace == (single ? "2" : "1") && visible(ids[2]) == single && pair.allSatisfy { visible($0) != single }
+            }
+            if step == 0, settled, let content = windows[2].contentView?.bounds.size {
+                sizes[ids[2]] = (bounds(ids[2]).size, content)
             }
             if settled { switches += 1 }
             times.append(Int((ContinuousClock.now - start) / .milliseconds(1)))
             if !settled { break }
         }
-        select("1")
         check("\(switches)/12 switches · max \(times.max() ?? 0) ms", switches == 12)
+        guard switches == 12 else { select("1"); return }
+        for step in 0..<11 {
+            let end = ContinuousClock.now + .milliseconds(step == 10 ? 650 : 40)
+            select(step.isMultiple(of: 2) ? "2" : "1")
+            repeat {
+                sample(step + 12)
+                try? await Task.sleep(for: .milliseconds(4))
+            } while ContinuousClock.now < end
+        }
+        check("40 ms switches finish on 2", workspace == "2" && windows[2].isKeyWindow && visible(ids[2]) && !pair.contains(where: visible))
+        select("1")
+        guard await wait(until: { self.workspace == "1" && pair.allSatisfy(visible) && !visible(ids[2]) }) else {
+            check("Back to workspace 1", false)
+            return
+        }
         check("\(gaps) uncovered · \(mixed) mixed samples", switches == 12 && gaps == 0 && mixed == 0)
-        guard switches == 12 else { return }
+        check("Stable window and content sizes", switches == 12 && sizes.count == ids.count && resized.isEmpty)
         detail = "Recovering a minimised tile"
         let original = pair.map(bounds)
         windows[1].miniaturize(nil)
