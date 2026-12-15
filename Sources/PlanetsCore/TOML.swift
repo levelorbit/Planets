@@ -41,10 +41,20 @@ public enum TOML {
         return try parser.document()
     }
 
+    struct Statement: Sendable {
+        let path: [String]
+        let line: Int
+        let start: Int
+        let valueRange: Range<Int>?
+        let value: TOMLValue?
+    }
+
     struct Parser {
         let s: [Unicode.Scalar]
         var i = 0
         var line = 1
+        var statements: [Statement] = []
+        var duplicate: (Statement, Statement)?
 
         init(_ scalars: [Unicode.Scalar]) { s = scalars }
 
@@ -92,6 +102,7 @@ public enum TOML {
             while true {
                 skipTrivia()
                 guard let c = peek else { break }
+                let start = i, firstLine = line
                 if c == "[" {
                     advance()
                     let isArray = peek == "["
@@ -111,6 +122,7 @@ public enum TOML {
                         try ensureTable(at: path, in: &root)
                     }
                     currentPath = path
+                    statements.append(Statement(path: path, line: firstLine, start: start, valueRange: nil, value: nil))
                     try expectLineEnd()
                 } else {
                     let path = try keyPath()
@@ -118,8 +130,18 @@ public enum TOML {
                     guard peek == "=" else { throw error("expected '=' after the key") }
                     advance()
                     skipSpaces()
+                    let valueStart = i
                     let value = try value()
-                    try insert(value, at: currentPath, key: path, in: &root)
+                    let entry = Statement(path: currentPath + path, line: firstLine, start: start, valueRange: valueStart..<i, value: value)
+                    do {
+                        try insert(value, at: currentPath, key: path, in: &root)
+                    } catch {
+                        if let first = statements.last(where: { $0.path == entry.path && $0.value != nil }) {
+                            duplicate = (first, entry)
+                        }
+                        throw error
+                    }
+                    statements.append(entry)
                     try expectLineEnd()
                 }
             }

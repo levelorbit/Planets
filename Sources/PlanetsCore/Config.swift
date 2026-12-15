@@ -232,8 +232,32 @@ extension Config {
         return Set(names).count == names.count ? nil : "each name can be used only once"
     }
 
+    static func parseModifiers(_ text: String, context: String, mod: Modifiers? = nil) throws -> Modifiers {
+        var modifiers: Modifiers = []
+        for raw in text.split(separator: "+") {
+            let word = raw.trimmingCharacters(in: .whitespaces)
+            guard !word.isEmpty else { continue }
+            let lower = word.lowercased()
+            if let mod, lower == "mod" || lower == "shortcut" {
+                modifiers.formUnion(mod)
+                continue
+            }
+            guard let parsed = Modifiers.named(word) else {
+                throw ConfigError("\(context): unknown modifier '\(word)' (use option, command, control, shift, or control+option)")
+            }
+            modifiers.formUnion(parsed)
+        }
+        guard !modifiers.isEmpty else {
+            throw ConfigError("\(context): expected a key like option, command, control, or control+option")
+        }
+        return modifiers
+    }
+
     public static func parse(_ text: String) throws -> (config: Config, warnings: [String]) {
-        let root = try TOML.parse(text)
+        try ConfigReview(text).result.get()
+    }
+
+    static func parseSettings(_ root: [String: TOMLValue]) throws -> (config: Config, warnings: [String]) {
         var config = Config()
         var warnings: [String] = []
 
@@ -248,31 +272,10 @@ extension Config {
             "workspaces", "monitors", "ignore", "only",
             "auto_update", "drag_to_swap", "drag_key", "focus_follows_mouse",
             "shortcuts", "keys", "app", "rule",
-            "general", "tiling", "mouse",
+            "general", "tiling", "mouse", "appearance",
         ]
         for key in root.keys.sorted() where !knownTopLevel.contains(key) {
             warnings.append("unknown setting '\(key)'")
-        }
-
-        func parseModifiers(_ text: String, context: String, allowMod: Bool) throws -> Modifiers {
-            var modifiers: Modifiers = []
-            for raw in text.split(separator: "+") {
-                let word = raw.trimmingCharacters(in: .whitespaces)
-                guard !word.isEmpty else { continue }
-                let lower = word.lowercased()
-                if allowMod && (lower == "mod" || lower == "shortcut") {
-                    modifiers.formUnion(config.mod)
-                    continue
-                }
-                guard let parsed = Modifiers.named(word) else {
-                    throw ConfigError("\(context): unknown modifier '\(word)' (use option, command, control, shift, or control+option)")
-                }
-                modifiers.formUnion(parsed)
-            }
-            guard !modifiers.isEmpty else {
-                throw ConfigError("\(context): expected a key like option, command, control, or control+option")
-            }
-            return modifiers
         }
 
         func parseWorkspaces(_ names: [TOMLValue], context: String) throws {
@@ -283,15 +286,15 @@ extension Config {
 
         if let general = root["general"]?.table {
             check(general, "general", known: ["shortcut_key", "mod", "ignore", "only", "auto_update"])
-            if let mod = general["mod"]?.string { config.mod = try parseModifiers(mod, context: "[general] mod", allowMod: false) }
-            if let mod = general["shortcut_key"]?.string { config.mod = try parseModifiers(mod, context: "[general] shortcut_key", allowMod: false) }
+            if let mod = general["mod"]?.string { config.mod = try parseModifiers(mod, context: "[general] mod") }
+            if let mod = general["shortcut_key"]?.string { config.mod = try parseModifiers(mod, context: "[general] shortcut_key") }
             if let ignore = general["ignore"]?.strings { config.ignoredApps = ignore }
             if let only = general["only"]?.strings { config.onlyApps = only.isEmpty ? nil : only }
             if let update = general["auto_update"]?.bool { config.autoUpdate = update }
         }
 
-        if let mod = root["mod"]?.string { config.mod = try parseModifiers(mod, context: "mod", allowMod: false) }
-        if let mod = root["shortcut_key"]?.string { config.mod = try parseModifiers(mod, context: "shortcut_key", allowMod: false) }
+        if let mod = root["mod"]?.string { config.mod = try parseModifiers(mod, context: "mod") }
+        if let mod = root["shortcut_key"]?.string { config.mod = try parseModifiers(mod, context: "shortcut_key") }
         if let ignore = root["ignore"]?.strings { config.ignoredApps = ignore }
         if let only = root["only"]?.strings { config.onlyApps = only.isEmpty ? nil : only }
         if let update = root["auto_update"]?.bool { config.autoUpdate = update }
@@ -333,12 +336,12 @@ extension Config {
             check(mouse, "mouse", known: ["drag_to_swap", "modifier", "drag_key", "focus_follows_mouse"])
             if let drag = mouse["drag_to_swap"]?.bool { config.dragToSwap = drag }
             if let follows = mouse["focus_follows_mouse"]?.bool { config.focusFollowsMouse = follows }
-            if let modifier = mouse["modifier"]?.string { config.mouseModifier = try parseModifiers(modifier, context: "[mouse] modifier", allowMod: true) }
-            if let modifier = mouse["drag_key"]?.string { config.mouseModifier = try parseModifiers(modifier, context: "[mouse] drag_key", allowMod: true) }
+            if let modifier = mouse["modifier"]?.string { config.mouseModifier = try parseModifiers(modifier, context: "[mouse] modifier", mod: config.mod) }
+            if let modifier = mouse["drag_key"]?.string { config.mouseModifier = try parseModifiers(modifier, context: "[mouse] drag_key", mod: config.mod) }
         }
         if let drag = root["drag_to_swap"]?.bool { config.dragToSwap = drag }
         if let follows = root["focus_follows_mouse"]?.bool { config.focusFollowsMouse = follows }
-        if let modifier = root["drag_key"]?.string { config.mouseModifier = try parseModifiers(modifier, context: "drag_key", allowMod: true) }
+        if let modifier = root["drag_key"]?.string { config.mouseModifier = try parseModifiers(modifier, context: "drag_key", mod: config.mod) }
 
         config.bindings = Config.defaultBindings(mod: config.mod, workspaces: config.workspaces)
         let shortcutSections = [("keys", root["keys"]?.table), ("shortcuts", root["shortcuts"]?.table)]

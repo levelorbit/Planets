@@ -243,7 +243,7 @@ final class AppController {
         switch event {
         case .command(.menuBar): statusItem.toggleMenu(pressedAt: pressed)
         case .command(let command):
-            statusItem.dismissFinder()
+            statusItem.dismissPopover()
             perform(command)
         case .dragBegan(let id, let point): wm.dragBegan(id, at: point)
         case .dragMoved(let id, let point): wm.dragMoved(id, to: point)
@@ -316,7 +316,14 @@ final class AppController {
     }
 
     private func buildMenu(_ menu: NSMenu) {
-        if let error = store.error {
+        let review = ConfigReviewController.menuItem(for: store) { [weak self] document in
+            guard let self else { return }
+            let controller = ConfigReviewController(document: document, store: self.store) { [weak self] in
+                self?.statusItem.dismissPopover()
+            }
+            self.statusItem.showPopover(controller)
+        }
+        if let error = store.error, review == nil {
             let item = MenuTarget.item("Config error: \(error.prefix(60))") { [weak self] in self?.openConfig() }
             item.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
             menu.addItem(item)
@@ -361,6 +368,7 @@ final class AppController {
             showShortcut(for: .tiling(.toggle), on: tiling)
             menu.addItem(tiling)
         }
+        if let review { menu.addItem(review) }
         let settings = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
         let options = SettingsMenu()
         settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)

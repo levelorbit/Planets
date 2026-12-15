@@ -55,6 +55,8 @@ name = "Mail"
 workspace = "2"
 ```
 
+If **Review Config…** appears in the main menu, open it to [review fixes](docs/guide.md#review-config) and choose which changes to apply. Planets saves a `.bak` copy beside your config before reloading it.
+
 Run `planet config check` to validate your changes or `planet help` to list all commands.
 
 [Updates and recovery](docs/guide.md) · [Upgrading from 0.1.1](docs/guide.md#upgrading-from-011) · [Planets Lab](docs/development.md#planets-lab) · [MIT license](LICENSE)

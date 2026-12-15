@@ -12,7 +12,7 @@ final class ConfigStore {
     private var source: DispatchSourceFileSystemObject?
     private var fileSource: DispatchSourceFileSystemObject?
     private var watchedInode: ino_t = 0
-    private var lastContents: String?
+    private(set) var review: ConfigReview?
     private var reloadScheduled = false
 
     init(url: URL = IPC.configURL) {
@@ -45,14 +45,17 @@ final class ConfigStore {
         case .success(let read): text = read
         case .failure(let failure):
             error = failure.message
-            lastContents = nil
+            review = nil
+            warnings = []
             onChange?(config)
             return
         }
-        guard text != lastContents else { return }
-        lastContents = text
+        guard review?.source.utf8.elementsEqual(text.utf8) != true else { return }
+        let document = ConfigReview(text)
+        review = document
+        warnings = []
         do {
-            let (parsed, warnings) = try Config.parse(text)
+            let (parsed, warnings) = try document.result.get()
             self.warnings = warnings
             error = nil
             let changed = parsed != config
@@ -62,6 +65,28 @@ final class ConfigStore {
             self.error = "\(error)"
             onChange?(config)
         }
+    }
+
+    @discardableResult
+    func resolve(_ document: ConfigReview, selections: [Int: Int]) throws -> URL {
+        let updated = try document.applying(selections)
+        let target = url.resolvingSymlinksInPath()
+        let fm = FileManager.default
+        let directory = target.deletingLastPathComponent()
+        let temporary = directory.appendingPathComponent(".planets-\(UUID().uuidString)")
+        let backup = target.lastPathComponent + "." + UUID().uuidString + ".bak"
+        guard fm.createFile(atPath: temporary.path, contents: Data(updated.utf8), attributes: [.posixPermissions: 0o600]) else {
+            throw ConfigError("Couldn’t write a temporary file in \(directory.path).")
+        }
+        defer { try? fm.removeItem(at: temporary) }
+        guard try Data(contentsOf: target).elementsEqual(document.source.utf8) else {
+            load()
+            throw ConfigError("The config changed while you were reviewing it. Reopen Settings to review the latest version.")
+        }
+        _ = try fm.replaceItemAt(target, withItemAt: temporary, backupItemName: backup, options: .withoutDeletingBackupItem)
+        load()
+        watchFile()
+        return directory.appendingPathComponent(backup)
     }
 
     private func watch() {

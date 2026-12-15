@@ -119,36 +119,40 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         }
     }
 
-    private let finder = NSPopover()
-    nonisolated private static let finderOpen = OSAllocatedUnfairLock(initialState: false)
+    private let popover = NSPopover()
+    nonisolated private static let popoverOpen = OSAllocatedUnfairLock(initialState: false)
 
-    func dismissFinder() {
-        if finder.isShown { finder.close() }
+    func dismissPopover() {
+        if popover.isShown { popover.close() }
     }
 
     func showFinder(for manager: WindowManager) {
-        guard let button = item?.button else { return }
         let visibility = WindowVisibility.snapshot(screens: manager.world.monitors.map(\.visibleFrame))
         let entries = WindowFinder.entries(for: manager, visibility: visibility)
         let search = WindowSearch(entries: entries, current: manager.world.focusedWorkspaceName) { [weak manager] entry in
             if let manager { WindowFinder.open(entry, manager: manager) }
         }
-        finder.delegate = self
-        finder.animates = false
-        finder.behavior = .transient
-        finder.contentViewController = search
-        search.loadViewIfNeeded()
-        finder.contentSize = search.preferredContentSize
-        search.popover = finder
-        finder.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        let shown = finder.isShown
-        Self.finderOpen.withLock { $0 = shown }
+        search.popover = popover
+        showPopover(search)
         search.discover(config: manager.config, visibility: visibility)
     }
 
+    func showPopover(_ content: NSViewController) {
+        guard let button = item?.button else { return }
+        popover.delegate = self
+        popover.animates = false
+        popover.behavior = .transient
+        popover.contentViewController = content
+        content.loadViewIfNeeded()
+        popover.contentSize = content.preferredContentSize
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        let shown = popover.isShown
+        Self.popoverOpen.withLock { $0 = shown }
+    }
+
     func popoverDidClose(_ notification: Notification) {
-        Self.finderOpen.withLock { $0 = false }
-        finder.contentViewController = nil
+        Self.popoverOpen.withLock { $0 = false }
+        popover.contentViewController = nil
     }
 
     private var menuKeys: Any?
@@ -157,8 +161,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     nonisolated private static let openMenu = OSAllocatedUnfairLock<Unchecked<NSMenu>?>(initialState: nil)
 
     func toggleMenu(pressedAt: ContinuousClock.Instant = .now) {
-        if finder.isShown {
-            finder.close()
+        if popover.isShown {
+            popover.close()
         } else if menuIsOpen {
             item?.menu?.cancelTrackingWithoutAnimation()
         } else if menuClosedAt.map({ pressedAt >= $0 }) ?? true,
@@ -175,7 +179,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     nonisolated static var isTrackingMenu: Bool {
-        openMenu.withLock { $0 != nil } || finderOpen.withLock { $0 }
+        openMenu.withLock { $0 != nil } || popoverOpen.withLock { $0 }
     }
 
     nonisolated static func closeOpenMenu() -> Bool {
@@ -196,7 +200,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        finder.close()
+        popover.close()
         menuIsOpen = true
         if let button = item?.button {
             button.highlight(true)

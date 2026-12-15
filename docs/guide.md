@@ -16,6 +16,16 @@ Planets keeps windows from inactive workspaces off-screen. If you force quit Pla
 
 After a crash, Planets restarts and restores your layout unless it crashed within 15 seconds of launch. If macOS revokes Accessibility access, Planets pauses until you grant it again.
 
+## Review Config
+
+**Review Config…** appears in the main Planets menu when there’s something to review. The badge shows conflicts, available auto-fixes, or warnings. You can also run `planet config check` to see conflicts and warnings.
+
+- **Auto-fixes** start checked. Clear any you want to skip. Smart gaps remove the outer gap around a single tiled window. Appearance cleanup comments out the unused `[appearance]` section.
+- **Conflicts** require a choice. Select the line to keep and Planets comments out the others. If a duplicate key prevents loading, Planets keeps the last working settings until your changes pass validation.
+- **Warnings** that require a manual edit are listed separately. Choose **Open Config** to edit the file.
+
+Choose **Apply** to save the selected fixes together. Planets validates the changes, checks that the file still matches the version you reviewed, saves one `.bak` copy beside it, and reloads the config. To undo the changes, copy the contents of that backup into your config and save. **Cancel** closes the review without saving.
+
 ## Upgrading from 0.1.1
 
 Your existing config still loads. Planets no longer draws the focus glow or workspace overlay. Remove the old `[appearance]` section to clear the warning from `planet config check`.
