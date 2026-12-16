@@ -31,15 +31,21 @@ Hold **Option** to navigate. Add **Shift** to move the focused window.
 | 1–9 | Go to workspace | Send window there |
 | H&nbsp;J&nbsp;K&nbsp;L | Focus left, down, up, right | Swap in that direction |
 
-The filled number in the menu bar marks your current workspace. A short underline means the workspace has minimised or hidden windows. Press **⌥B** to open the menu. Click a workspace number or title to switch to it. Each row shows the last focused window. Click the window count or miniature layout to reveal the other windows. Scroll along a long row or use the left and right arrow keys.
+## Use the menu bar
 
-Drag a row by its six-dot handle, number, or title to reorder workspaces. You can also click the handle, then click the destination row. The numbers stay in order as the windows and layouts move. With a row selected, **⌘↑** and **⌘↓** move it one place.
+The filled number marks your current workspace. A short underline means that workspace has minimized or hidden windows. Press **⌥B** or click the workspace numbers to open the menu.
 
-Click an app icon to focus that window or drag the icon to move just that window. Press **Esc** to cancel. After a move, click **Undo** or press **⌘Z** while Undo is visible.
+- **Switch workspaces.** Click a workspace number or title. Each row shows the last focused window. Click the window count or miniature layout to see the other windows. Scroll or use **←** and **→** to browse the row.
+- **Restore a minimized window.** Click its title under **Minimised**. Windows from your current workspace appear first. If you have more than four, the rest are in a submenu.
+- **Find a missing window.** Choose **Find Window…** to see what’s [out of sight](docs/guide.md#if-a-window-goes-missing). Type an app name or title to search all workspaces.
 
-Choose **Find Window…** to see windows that are covered, minimized, hidden, or off screen. Select a window to bring it back. Type an app or title to search across workspaces, or choose **All windows** to browse.
+### Move a window or a whole workspace
 
-When another split would make the tiles too small, Planets puts the focused window on the shelf and gives its space to the new window. Close the new window to bring the previous one back, or select a window marked **On shelf** in **Find Window**.
+Click an app icon to focus that window. Drag the icon to another row to move it there.
+
+To move the whole layout, drag the row by its six-dot handle, number, or title. You can also click the handle and then the destination row, or select a row and press **⌘↑** or **⌘↓**. The numbers stay in order as the windows and layouts move.
+
+Press **Esc** to cancel a drag. After a move, click **Undo** or press **⌘Z** while **Undo** is visible.
 
 ## Configure
 
@@ -59,4 +65,4 @@ If **Review Config…** appears in the main menu, open it to [review fixes](docs
 
 Run `planet config check` to validate your changes or `planet help` to list all commands.
 
-[Updates and recovery](docs/guide.md) · [Upgrading from 0.1.1](docs/guide.md#upgrading-from-011) · [Planets Lab](docs/development.md#planets-lab) · [MIT license](LICENSE)
+[Updates and recovery](docs/guide.md) · [Upgrading from 0.2.0](docs/guide.md#upgrading-from-020) · [Planets Lab](docs/development.md#planets-lab) · [MIT license](LICENSE)

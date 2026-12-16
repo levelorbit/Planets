@@ -2,15 +2,35 @@
 
 The [installer](../install.sh) downloads the latest release, checks its code signature, and opens Planets. It uses `/Applications` or `~/Applications` and links `planet` into a writable directory on your `PATH` when it can. Release builds are signed but haven’t been notarized by Apple.
 
-Planets checks for updates daily. When an update is ready, Planets waits for a minute of inactivity, then restarts with your layout intact. To update manually, set `auto_update = false` near the top of your config and run the installer again when you want to update.
+The installed app checks for updates daily. When an update is ready, choose **Restart to Update** in the Planets menu or let Planets restart after a minute of inactivity. It restores your layout when it reopens.
+
+To update manually, set `auto_update = false` near the top of your config and run the installer again when you want to update.
 
 ## If a window goes missing
 
-Press **⌥B** and choose **Find Window…**. Type part of an app name or window title. You can combine words, such as `Safari docs`. The number on the right shows the workspace. Use **↑** and **↓** to select a result and **Return** to open it, or click the result.
+### Restore a minimized window
 
-When more than five windows span several apps, select an app to see its windows, or type to search across apps immediately. Click the magnifying glass to filter by workspace. **Page Up** and **Page Down** move five rows at a time. **Esc** clears the search, goes back to the app list, or closes the finder.
+Press **⌥B** or click the workspace numbers in the menu bar. Under **Minimised**, click the window title. Planets switches to its workspace, restores the window, and gives it keyboard focus.
 
-Hidden and minimized windows appear here too. Planets also looks for panels outside the layout, including settings windows from menu bar apps. Selecting an off-screen panel brings it back into view.
+The menu lists up to four windows, starting with your current workspace. If you have six minimized windows, for example, hover over **Show 2 More** to see the last two. Hover over a shortened title to read it in full.
+
+If the heading says **Minimised · Space 1**, all the windows in that section belong to workspace 1. When they’re spread across workspaces, each window has its own space label.
+
+### Find a covered, hidden, or off-screen window
+
+Choose **Find Window…** in the Planets menu. It opens on **Out of sight**. Each result shows the window’s status below its title and its workspace on the right. Click a result to bring it back, even if it’s an off-screen settings panel.
+
+- **Search all workspaces.** Start typing an app name, window title, or both. For example, `Safari docs` matches a Safari window with “docs” in its title.
+- **Narrow the search.** Use the menu beside the search field to choose **Out of sight**, **All windows**, or a specific space. Once you choose a filter, typing searches within it.
+- **Use the keyboard.** Select a result with **↑** or **↓** and press **Return** to open it. **Page Up** and **Page Down** move one page at a time.
+
+Press **Esc** to clear the search. With the search field empty, **Esc** resets a filter you chose or closes the finder if you’re already using the default filter.
+
+### What does “On shelf” mean?
+
+When another split would make the tiles too small, Planets puts the last focused tile on the shelf and opens the new window in its place. Click the **On shelf** result in **Find Window…** to bring it back, or close the new window to free up space.
+
+### Recover windows after a crash or force quit
 
 Planets keeps windows from inactive workspaces off-screen. If you force quit Planets, reopen it and choose **Quit Planets** from the menu to bring them back.
 
@@ -20,15 +40,19 @@ After a crash, Planets restarts and restores your layout unless it crashed withi
 
 **Review Config…** appears in the main Planets menu when there’s something to review. The badge shows conflicts, available auto-fixes, or warnings. You can also run `planet config check` to see conflicts and warnings.
 
-- **Auto-fixes** start checked. Clear any you want to skip. Smart gaps remove the outer gap around a single tiled window. Appearance cleanup comments out the unused `[appearance]` section.
+- **Auto-fixes** start checked. If you like having a gap around a single window, uncheck **Use smart gaps**. The appearance cleanup comments out the unused `[appearance]` section.
 - **Conflicts** require a choice. Select the line to keep and Planets comments out the others. If a duplicate key prevents loading, Planets keeps the last working settings until your changes pass validation.
 - **Warnings** that require a manual edit are listed separately. Choose **Open Config** to edit the file.
 
-Choose **Apply** to save the selected fixes together. Planets validates the changes, checks that the file still matches the version you reviewed, saves one `.bak` copy beside it, and reloads the config. To undo the changes, copy the contents of that backup into your config and save. **Cancel** closes the review without saving.
+The **Apply** button shows how many fixes you selected. Click it to save them together. Planets validates the changes, checks that the file still matches the version you reviewed, saves a `.bak` copy beside it, and reloads the config. To undo the changes, copy the contents of that backup into your config and save.
+
+## Upgrading from 0.2.0
+
+A single tiled window now fills the available space by default. Your configured gaps return when a second window tiles. To keep the outer gap even with one window, set `smart_gaps = false` next to `gaps` in your config. If the setting is already there, edit that line.
 
 ## Upgrading from 0.1.1
 
-Your existing config still loads. Planets no longer draws the focus glow or workspace overlay. Remove the old `[appearance]` section to clear the warning from `planet config check`.
+Your existing config still loads. Planets no longer draws the focus glow or workspace overlay. Use **Review Config…** to comment out the old `[appearance]` section, or remove it by hand.
 
 The default shortcuts now cover workspaces, focus, moving windows, and the menu. If your shortcut modifier already includes Shift (including Hyper and Meh), the number keys and H J K L navigate. Assign movement to separate keys in `[shortcuts]`, for example `"mod+f1" = "move-to-workspace 1"`.
 

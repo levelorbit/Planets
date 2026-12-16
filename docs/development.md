@@ -22,7 +22,9 @@ For a pass/fail report in the terminal, run one of these commands in a logged-in
 ./scripts/lab.sh --check --full-screen
 ```
 
-The checks measure how closely the other tile follows a continuous drag, time full-screen navigation in both directions, and sample window bounds and stacking order during switches. They can detect gaps and mixed layouts. Use the VM suites for pixel-level flicker checks, global shortcuts, and interactions between different apps.
+The standard checks cover split resizing, restoring a minimized tile, and dragging tabs between windows. During workspace switches, Lab checks for gaps, mixed layouts, and changes to window or content size. It also switches every 40 ms and checks that the last workspace selected has keyboard focus.
+
+Add `--full-screen` to time navigation between a desktop and a full-screen Space in both directions. Use the VM suites for pixel-level flicker checks, global shortcuts, and interactions between different apps.
 
 ### Check instant switching
 
