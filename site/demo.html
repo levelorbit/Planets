@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Planets in full screen</title>
+  <link rel="author" href="demo-credits.txt" type="text/plain">
+  <style>
+    html, body { height: 100%; margin: 0; background: #101016; }
+    video { display: block; width: 100%; height: 100%; object-fit: contain; }
+  </style>
+</head>
+<body>
+  <video controls playsinline preload="none" poster="demo.webp" width="3840" height="2160"
+         aria-label="Planets resizes two browser windows, switches to a full-screen lunar flyover, then restores and swaps the windows.">
+    <source media="(max-width: 900px)" src="demo-1080.mp4" type="video/mp4">
+    <source src="demo.mp4" type="video/mp4">
+    <a href="demo.mp4">Watch the Planets demo</a>
+  </video>
+</body>
+</html>

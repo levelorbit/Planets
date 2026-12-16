@@ -4,9 +4,9 @@
 
 Planets is a tiling window manager for Mac. Open a window and the others resize to make room. Drag an edge to change the split, or drag one window’s title bar onto another to swap them.
 
-[![Watch Planets tile Firefox and Ghostty side by side on macOS](site/demo.webp)](https://levelorbit.github.io/Planets/demo.mp4)
+[![Watch Planets switch from two tiled browser windows to a full-screen NASA video and back](site/demo.webp)](https://levelorbit.github.io/Planets/demo.html)
 
-[▶ Watch the 19-second demo](https://levelorbit.github.io/Planets/demo.mp4)
+[▶ Watch the 20-second demo](https://levelorbit.github.io/Planets/demo.html) · [4K MP4](https://levelorbit.github.io/Planets/demo.mp4) · [Credits](site/demo-credits.txt)
 
 ## Install
 
