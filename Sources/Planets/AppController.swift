@@ -349,11 +349,8 @@ final class AppController {
                 self.statusItem.showFinder(for: self.wm)
             }
             find.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
-            if !wm.awayWindows.isEmpty {
-                let reasons = Set(wm.awayWindows.values.map(\.reason))
-                let label = reasons.count > 1 ? "Put away" : reasons.contains(.minimized) ? "Minimised" : "Hidden"
-                find.badge = NSMenuItemBadge(string: "\(wm.awayWindows.count) \(label)")
-            }
+            let hidden = wm.awayWindows.values.count { $0.reason == .hidden }
+            if hidden > 0 { find.badge = NSMenuItemBadge(string: "\(hidden) Hidden") }
             menu.addItem(find)
             if wm.world.workspaces[World.scratchpad]?.isEmpty == false {
                 let pad = MenuTarget.item(wm.world.scratchpadMonitor == nil ? "Show Scratchpad" : "Hide Scratchpad") { [weak self] in self?.perform(.scratchpad(.toggle)) }
@@ -370,7 +367,7 @@ final class AppController {
         }
         if let review { menu.addItem(review) }
         let settings = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
-        let options = SettingsMenu()
+        let options = DeferredMenu(title: "Settings")
         settings.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         settings.submenu = options
         let configItem = MenuTarget.item("Open Config") { [weak self] in self?.openConfig() }
@@ -421,7 +418,12 @@ final class AppController {
     private func workspaceItems() -> [NSMenuItem] {
         let rows = workspaceRows()
         let names = rows.map(\.name)
-        return WorkspaceMenu.items(rows, refresh: { [weak self] in
+        let minimized = MinimizedMenu(wm.awayWindows, current: wm.world.focusedWorkspaceName) { [weak self] id, pid in
+            guard let self, self.wm.isEnabled, !self.accessibilityLost,
+                  let entry = self.wm.awayWindows[id], entry.pid == pid, entry.reason == .minimized else { return }
+            self.wm.restore(id)
+        }
+        let items = WorkspaceMenu.items(rows, refresh: { [weak self] in
             self?.workspaceRows(keeping: names) ?? []
         }) { [weak self] action in
             guard let self else { return }
@@ -429,6 +431,7 @@ final class AppController {
             case .reorder(let reorder):
                 guard !self.accessibilityLost else { return }
                 self.wm.reorderWorkspaces(reorder)
+                minimized.reorder(reorder)
                 self.refreshStatusItem()
             case .switchTo(let name):
                 self.perform(.workspace(.named(name)))
@@ -438,6 +441,7 @@ final class AppController {
                 if let id = self.managedWindow(entry) { self.wm.moveWindow(id, toWorkspace: destination) }
             }
         }
+        return items + minimized.items
     }
 
     private func managedWindow(_ entry: WindowFinder.Entry) -> WindowID? {
@@ -491,11 +495,11 @@ final class AppController {
 }
 
 @MainActor
-private final class SettingsMenu: NSMenu, NSMenuDelegate {
+final class DeferredMenu: NSMenu, NSMenuDelegate {
     var complete: ((NSMenu) -> Void)?
 
-    init() {
-        super.init(title: "Settings")
+    override init(title: String) {
+        super.init(title: title)
         autoenablesItems = false
         delegate = self
     }
