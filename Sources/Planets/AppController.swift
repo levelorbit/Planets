@@ -382,9 +382,10 @@ final class AppController {
         }
         menu.addItem(settings)
         menu.addItem(.separator())
-        if let version = updater.ready {
-            menu.addItem(MenuTarget.item("Restart to Update to \(version)") { [weak self] in self?.restartIntoUpdate() })
-        }
+        if let notice = statusItem.updateNotice { menu.addItem(notice.menuItem()) }
+        menu.addItem(UpdateMenu.item(for: updater.state, check: { [weak self] in
+            Task { await self?.checkForUpdates() }
+        }, restart: updater.restart))
         let quit = MenuTarget.item("Quit Planets") { NSApp.terminate(nil) }
         quit.keyEquivalent = "q"
         quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
@@ -394,6 +395,17 @@ final class AppController {
             for item in menu.items where item.image != nil { item.preferredImageVisibility = .visible }
         }
         #endif
+    }
+
+    private func checkForUpdates() async {
+        do {
+            let result = try await updater.check { version in
+                UpdateMenu.confirm(version)
+            }
+            if let result { UpdateMenu.show(result, restart: updater.restart) }
+        } catch {
+            UpdateMenu.showError(error)
+        }
     }
 
     private func showShortcut(for command: Command, on item: NSMenuItem) {

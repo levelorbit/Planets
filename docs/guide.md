@@ -2,9 +2,11 @@
 
 The [installer](../install.sh) downloads the latest release, checks its code signature, and opens Planets. It uses `/Applications` or `~/Applications` and links `planet` into a writable directory on your `PATH` when it can. Release builds are signed but haven’t been notarized by Apple.
 
-The installed app checks for updates daily. When an update is ready, choose **Restart to Update** in the Planets menu or let Planets restart after a minute of inactivity. It restores your layout when it reopens.
+Choose **Check for Updates…** in the Planets menu to check now. If a newer version is available, choose **Install Update**. Once it’s ready, choose **Restart Now** or use **Restart to Update** in the menu later. Planets restores your layout when it reopens.
 
-To update manually, set `auto_update = false` near the top of your config and run the installer again when you want to update.
+After an update, a checkmark appears next to your workspaces in the menu bar. Open the menu to see the new version and select **Updated to Planets…** to read the release notes. The checkmark and notice disappear when you close the menu.
+
+By default, Planets also checks daily and restarts after a minute of inactivity when an update is ready. Set `auto_update = false` near the top of your config to turn off automatic checks and restarts. You can still check for updates from the menu.
 
 ## If a window goes missing
 

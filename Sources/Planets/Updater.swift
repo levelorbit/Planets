@@ -4,74 +4,118 @@ import Security
 
 @MainActor
 final class Updater {
-    private(set) var ready: Version?
+    enum State: Equatable {
+        case idle, checking, installing(Version), ready(Version)
+    }
+
+    enum Outcome: Equatable {
+        case current(Version), manualDownload(Version), ready(Version)
+    }
+
+    typealias Update = (version: Version, archive: URL)
+
+    private let current: Version?
+    private let obstacle: String?
+    private let latest: (Version) async throws -> Update?
+    private let install: (Update) async throws -> Void
+    private(set) var state = State.idle
     var onReady: (() -> Void)?
     var canRestart: () -> Bool = { true }
     var restart: () -> Void = {}
 
     private var checkTimer: Timer?
     private var restTimer: Timer?
-    private var checking = false
     private var enabled = false
 
     nonisolated private static let latestURL = URL(string: ProcessInfo.processInfo.environment["PLANETS_RELEASES_URL"]
         ?? "https://api.github.com/repos/levelorbit/Planets/releases/latest")!
 
-    private static let obstacle: String? = {
+    private static func installationObstacle() -> String? {
         let bundle = Bundle.main.bundleURL
         guard bundle.pathExtension == "app", Lifecycle.canRelaunch else { return "it doesn't run from its bundle with its watcher" }
         guard signer(of: bundle) == "Planets Release" else { return "it isn't signed with the release certificate" }
         guard access(bundle.deletingLastPathComponent().path, W_OK) == 0 else { return "this account can't change \(bundle.deletingLastPathComponent().path)" }
         return nil
-    }()
+    }
+
+    convenience init() {
+        self.init(current: Version(Bundle.main.shortVersion), obstacle: Self.installationObstacle(), latest: Self.latest) {
+            try await Self.install($0, replacing: Bundle.main.bundleURL)
+        }
+    }
+
+    init(current: Version?, obstacle: String?, latest: @escaping (Version) async throws -> Update?, install: @escaping (Update) async throws -> Void) {
+        self.current = current
+        self.obstacle = obstacle
+        self.latest = latest
+        self.install = install
+    }
 
     func setEnabled(_ enabled: Bool) {
         guard enabled != self.enabled else { return }
         self.enabled = enabled
         checkTimer?.invalidate()
         checkTimer = nil
+        restTimer?.invalidate()
+        restTimer = nil
         guard enabled else { return }
-        if let obstacle = Self.obstacle {
+        if let obstacle {
             log.info("updates are off: \(obstacle, privacy: .public)")
             return
         }
-        if ready == nil { scheduleCheck(after: 60) }
+        if case .ready = state { scheduleRestart() }
+        else if state == .idle { scheduleCheck(after: 60) }
     }
 
     private func scheduleCheck(after seconds: TimeInterval) {
+        guard enabled, obstacle == nil else { return }
         checkTimer?.invalidate()
         checkTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.check() }
+            Task { @MainActor in _ = try? await self?.check() }
         }
         checkTimer?.tolerance = seconds / 10
     }
 
-    private func check() {
-        guard enabled, !checking, ready == nil, let current = Version(Bundle.main.shortVersion) else { return }
-        checking = true
-        let bundle = Bundle.main.bundleURL
-        Task.detached(priority: .utility) {
-            let result: Result<Version?, Error>
-            do { result = .success(try await Self.install(after: current, replacing: bundle)) } catch { result = .failure(error) }
-            await self.checked(result)
+    func check(confirm: ((Version) -> Bool)? = nil) async throws -> Outcome? {
+        guard state == .idle, confirm != nil || (enabled && obstacle == nil) else { return nil }
+        guard let current else {
+            throw Failure("Planets couldn’t read its version number.")
+        }
+        checkTimer?.invalidate()
+        state = .checking
+        do {
+            guard let update = try await latest(current) else {
+                state = .idle
+                scheduleCheck(after: 24 * 60 * 60)
+                return .current(current)
+            }
+            guard obstacle == nil else {
+                state = .idle
+                return .manualDownload(update.version)
+            }
+            guard confirm?(update.version) ?? enabled else {
+                state = .idle
+                scheduleCheck(after: 24 * 60 * 60)
+                return nil
+            }
+            state = .installing(update.version)
+            try await install(update)
+            log.info("Planets \(update.version.description, privacy: .public) is in place")
+            state = .ready(update.version)
+            onReady?()
+            if enabled { scheduleRestart() }
+            return .ready(update.version)
+        } catch {
+            state = .idle
+            log.error("update failed: \(error.localizedDescription, privacy: .public)")
+            scheduleCheck(after: 60 * 60)
+            throw error
         }
     }
 
-    private func checked(_ result: Result<Version?, Error>) {
-        checking = false
-        switch result {
-        case .success(nil):
-            scheduleCheck(after: 24 * 60 * 60)
-        case .success(let version?):
-            log.info("Planets \(version.description, privacy: .public) is in place; restarting once you're away")
-            ready = version
-            onReady?()
-            restTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.restartIfAway() }
-            }
-        case .failure(let error):
-            log.error("update failed: \(error.localizedDescription, privacy: .public)")
-            scheduleCheck(after: 60 * 60)
+    private func scheduleRestart() {
+        restTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restartIfAway() }
         }
     }
 
@@ -87,12 +131,23 @@ final class Updater {
         init(_ message: String) { errorDescription = message }
     }
 
-    nonisolated private static func install(after current: Version, replacing bundle: URL) async throws -> Version? {
-        var request = URLRequest(url: latestURL, timeoutInterval: 30)
+    nonisolated private static func latest(after current: Version) async throws -> Update? {
+        var request = URLRequest(url: latestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let (json, _) = try await URLSession.shared.data(for: request)
-        guard let update = try JSONDecoder().decode(Release.self, from: json).update(after: current) else { return nil }
+        let (json, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw Failure("The release server didn’t respond as expected. Try again later.")
+        }
+        let release = try JSONDecoder().decode(Release.self, from: json)
+        guard let version = Version(release.tag) else { throw Failure("Planets couldn’t read the latest version number.") }
+        guard version > current else { return nil }
+        guard let update = release.update(after: current) else {
+            throw Failure("The download for Planets \(version) isn’t available yet. Try again later.")
+        }
+        return update
+    }
 
+    nonisolated private static func install(_ update: Update, replacing bundle: URL) async throws {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("planets-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
@@ -127,7 +182,6 @@ final class Updater {
             throw error
         }
         try? FileManager.default.removeItem(at: previous)
-        return update.version
     }
 
     // SAFETY: Verifies nested code signature against the running binary's designated requirement before replacing the bundle.

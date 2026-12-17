@@ -17,6 +17,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     }
 
     var menuProvider: ((NSMenu) -> Void)?
+    private(set) var updateNotice: UpdateNotice?
 
     private var item: NSStatusItem?
     private var model = Model()
@@ -27,12 +28,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private static let accessibilityLabel = "Planets workspaces"
 
     func install() {
+        updateNotice = UpdateNotice.pending(current: Version(Bundle.main.shortVersion), in: IPC.supportDirectory)
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.autosaveName = "PlanetsWorkspaces"
         item.behavior = []
         if let button = item.button {
             button.setAccessibilityLabel(Self.accessibilityLabel)
-            button.imagePosition = .imageOnly
         }
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -61,10 +62,13 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
         if button.image !== images[key] { button.image = images[key] }
         rendered = model
         let status = model.needsPermission ? "Planets needs Accessibility access" : model.tilingEnabled ? nil : "Tiling paused"
-        button.toolTip = status
+        button.title = updateNotice == nil ? "" : "✓"
+        button.imagePosition = updateNotice == nil ? .imageOnly : .imageLeading
+        let messages = [status, updateNotice?.title].compactMap(\.self)
+        button.toolTip = messages.isEmpty ? nil : messages.joined(separator: "\n")
         let current = model.chips.first(where: \.active).map { "Workspace \($0.name)" }
         let shown = model.away.prefix(3) + (model.away.count > 3 ? ["\(model.away.count - 3) more"] : [])
-        button.setAccessibilityValue(([status, current].compactMap(\.self) + shown).joined(separator: ", "))
+        button.setAccessibilityValue((messages + [current].compactMap(\.self) + shown).joined(separator: ", "))
     }
 
     func image(_ model: Model, highlighted: Bool = false) -> NSImage {
@@ -217,6 +221,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
     func menuDidClose(_ menu: NSMenu) {
         menuIsOpen = false
+        updateNotice?.acknowledge()
+        updateNotice = nil
         item?.button?.highlight(false)
         if let menuKeys { NSEvent.removeMonitor(menuKeys) }
         menuKeys = nil
