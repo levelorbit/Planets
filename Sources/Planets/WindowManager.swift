@@ -29,6 +29,7 @@ final class WindowManager {
     private var passOf: [WindowID: Int] = [:]
     private var passes = 0
     private var parked: Set<WindowID> = []
+    private let parkingEdges = ParkingEdges()
     private var pendingParks: [WindowID: FrameOp] = [:]
     private var parkingPass: [WindowID: Int] = [:]
     private var handoff: Task<Void, Never>?
@@ -226,6 +227,7 @@ final class WindowManager {
         }
         _ = group.wait(timeout: .now() + 1.5)
         parked.removeAll()
+        parkingEdges.update([], bounds: [:], on: [])
     }
 
     func reload(_ newConfig: Config) {
@@ -1159,6 +1161,7 @@ final class WindowManager {
     private func checkParking() {
         guard isEnabled, !parked.isEmpty else { return }
         let bounds = Self.windowBounds(parked.subtracting(pendingParks.keys))
+        parkingEdges.update(parked, bounds: bounds, on: world.monitors)
         var escaped: [WindowID] = []
         for id in parked {
             guard let frame = bounds[id] else { continue }
@@ -1457,6 +1460,7 @@ final class WindowManager {
                 passOf[id] = pass
             }
         }
+        parkingEdges.update(parked, bounds: pendingParks.mapValues(\.frame), on: world.monitors)
         guard !shows.isEmpty || addedParks else {
             if handoff == nil { finishSwitch() }
             return
