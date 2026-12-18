@@ -123,29 +123,66 @@
     aspect-ratio: 1;
     transform-origin: center 672%;
     transform: rotate(calc(var(--i) * 11.3deg));
-    border-radius: 14%;
+    border-radius: 26%;
     outline-offset: min(5px, .05 * var(--size));
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
+    isolation: isolate;
   }
-  .key img {
+  .key.down { --glow: 1; }
+  .key::after {
+    content: "";
+    position: absolute;
+    inset: 5%;
+    z-index: -1;
+    border-radius: 26%;
+    background: var(--color);
+    filter: blur(calc(.17 * var(--size)));
+    opacity: calc(var(--glow, 0) * .62);
+    pointer-events: none;
+  }
+  .key::before {
+    content: "";
+    position: absolute;
+    inset: 14% 6% 1%;
+    border-radius: 26%;
+    background: #070e12;
+    box-shadow: 0 2px 3px #0007, inset 0 -1px 1px #ffffff38;
+  }
+  .key span {
+    padding: 8% 0 0 16%;
+    text-align: left;
+    border-radius: 26%;
+    background:
+      radial-gradient(circle at calc(50% - var(--i) * 1.6%) 39%, #ffffff38, transparent 12%),
+      radial-gradient(circle at 50% 43%, transparent 4%, #080e18de 23%, transparent 24%),
+      radial-gradient(circle at 50% 43%, color-mix(in srgb, var(--color) 39%, #8b939c) 23%, transparent 24%),
+      #10161e;
+    box-shadow: inset 0 calc(-.085 * var(--size)) 0 #25303c,
+                inset 0 0 0 calc(.035 * var(--size)) #303c48;
+    color: #bec6ce;
+    font-size: calc(.19 * var(--size));
+    font-weight: 700;
+  }
+  .key > * {
+    position: relative;
+    transform: translateY(-2%);
     width: 100%;
     height: 100%;
     display: block;
-    border-radius: 14%;
     pointer-events: none;
-    box-shadow: 0 2px 3px -1px rgb(var(--shadow) / .36),
-                1px 6px 9px -2px rgb(var(--shadow) / .24),
-                3px 16px 24px -5px rgb(var(--shadow) / .16);
-    transition: transform .43s var(--rebound), box-shadow .24s ease-out;
+    filter: brightness(1) drop-shadow(0 3px 2px rgb(var(--shadow) / .36))
+            drop-shadow(var(--shadow-x, 0) var(--shadow-y, 9px) 9px rgb(var(--shadow) / .24));
+    transition: transform .36s var(--rebound), filter .22s ease-out;
   }
   @media (hover:hover) {
-    .key:hover img { transform: translateY(-3%) scale(1.025); }
+    .key:hover > * { transform: translateY(-4%) scale(1.012); }
   }
-  .key.down img {
-    transform: perspective(360px) translateY(5%) rotateX(-7deg) scale(.93);
-    box-shadow: 0 2px 3px rgb(var(--shadow) / .3), 0 0 13px -1px color-mix(in srgb, var(--color) 32%, transparent);
-    transition: transform 68ms cubic-bezier(.21,.65,.27,1), box-shadow 65ms ease-out;
+  .key.down > * {
+    transform: translateY(6%) scale(.974, .953);
+    filter: brightness(1.04) drop-shadow(0 1px 1px rgb(var(--shadow) / .42))
+            drop-shadow(0 0 6px #c4dcff21);
+    transition: transform 68ms cubic-bezier(.21,.65,.27,1), filter 65ms ease-out;
   }
   h1 {
     font-size: clamp(74px, calc(var(--size) * 1.035), 162px);
@@ -337,7 +374,6 @@
     margin-bottom: clamp(23px,4svh,48px);
   }
   .split .key { position: relative; transform: none; }
-  .split .key img { -webkit-user-drag: none; }
   .split h1 { font-size: min(15cqw,10svh,112px); }
   .split :is(.about, .action, small) { display: none; }
   .split .tagline { display:block; font-size: clamp(16px,3.2cqw,23px); margin-top:10px; color:var(--text); }
@@ -473,8 +509,6 @@
     .split #gutter, .split header, .split footer, .split :is(h1,.tagline) { display:none; }
     .split main { padding:0; }
     .split .keys { --size: min(9.95cqw, 58px); grid-template-columns:repeat(9,var(--size)); gap: min(1.18cqw,8px); margin: 0; }
-    .split .key img { box-shadow:0 2px 3px #16110525; }
-    .split .key.down img { box-shadow:0 1px 2px #16110528; }
     #details section { padding-block:22px 28px; margin-block: max(0px, 50svh - 405px) 0; }
     .heading { position:sticky; background: var(--sheet); top:0; z-index:1; padding-block:8px; margin-block:-8px; }
   }
@@ -517,9 +551,9 @@
     dl { row-gap: 11px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after, .key.down img, .logo img, .key img, .action { transition: none !important; animation: none !important; }
-    .key:hover img, .logo:hover img { transform: none; }
-    .key.down img { filter: brightness(.86); transform: none; }
+    *, *::before, *::after, .key.down > *, .logo img, .key > *, .action { transition: none !important; animation: none !important; }
+    .key > *, .key:hover > *, .logo:hover img { transform: none; }
+    .key.down > * { filter: brightness(.86); transform: none; }
   }
 </style>
 </head>
@@ -534,15 +568,15 @@
 </header>
 <main>
   <div class="keys" role="group" aria-label="Play the planets with keys 1 through 9">
-    <button class="key" style="--i:-4;--color:#9a8994" aria-label="1, Mercury" aria-keyshortcuts="1"><img src="k1.webp" width="380" height="380" draggable="false" alt=""></button>
-    <button class="key" style="--i:-3;--color:#ffac1d" aria-label="2, Venus" aria-keyshortcuts="2"><img src="k2.webp" width="380" height="380" draggable="false" alt=""></button>
-    <button class="key" style="--i:-2;--color:#13b375" aria-label="3, Earth" aria-keyshortcuts="3"><img src="k3.webp" width="380" height="380" draggable="false" alt=""></button>
-    <button class="key" style="--i:-1;--color:#ff5e23" aria-label="4, Mars" aria-keyshortcuts="4"><img src="k4.webp" width="380" height="380" draggable="false" alt=""></button>
-    <button class="key" style="--i:0;--color:#e49050" aria-label="5, Jupiter" aria-keyshortcuts="5"><img src="k5.webp" width="380" height="380" draggable="false" alt=""></button>
-    <button class="key" style="--i:1;--color:#eba737" aria-label="6, Saturn" aria-keyshortcuts="6"><img src="k6.webp" width="380" height="380" draggable="false" alt=""></button>
-    <button class="key" style="--i:2;--color:#11c4cb" aria-label="7, Uranus" aria-keyshortcuts="7"><img src="k7.webp" width="380" height="380" draggable="false" alt=""></button>
-    <button class="key" style="--i:3;--color:#4075fa" aria-label="8, Neptune" aria-keyshortcuts="8"><img src="k8.webp" width="380" height="380" draggable="false" alt=""></button>
-    <button class="key" style="--i:4;--color:#9548fd" aria-label="9, Tidewater" aria-keyshortcuts="9"><img src="k9.webp" width="380" height="380" draggable="false" alt=""></button>
+    <button class="key" style="--i:-4;--color:#9a8994" aria-label="1, Mercury" aria-keyshortcuts="1"><span>1</span></button>
+    <button class="key" style="--i:-3;--color:#ff7823" aria-label="2, Venus" aria-keyshortcuts="2"><span>2</span></button>
+    <button class="key" style="--i:-2;--color:#4578c4" aria-label="3, Earth" aria-keyshortcuts="3"><span>3</span></button>
+    <button class="key" style="--i:-1;--color:#ff5e23" aria-label="4, Mars" aria-keyshortcuts="4"><span>4</span></button>
+    <button class="key" style="--i:0;--color:#c3744c" aria-label="5, Jupiter" aria-keyshortcuts="5"><span>5</span></button>
+    <button class="key" style="--i:1;--color:#7893bf" aria-label="6, Saturn" aria-keyshortcuts="6"><span>6</span></button>
+    <button class="key" style="--i:2;--color:#77c6c5" aria-label="7, Uranus" aria-keyshortcuts="7"><span>7</span></button>
+    <button class="key" style="--i:3;--color:#4075fa" aria-label="8, Neptune" aria-keyshortcuts="8"><span>8</span></button>
+    <button class="key" style="--i:4;--color:#9548fd" aria-label="9, Tidewater" aria-keyshortcuts="9"><span>9</span></button>
   </div>
   <h1>Planets</h1>
   <p class="tagline">A tiling window manager for Mac.</p>
@@ -979,5 +1013,6 @@ function resetCopy() {
   feedback.textContent = "";
 }
 </script>
+<script src="keycaps.js"></script>
 </body>
 </html>
