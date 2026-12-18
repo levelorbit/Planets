@@ -41,3 +41,5 @@ This opens two test windows, creates one temporary full-screen Space, then switc
 ## Website
 
 The site stays dark in both system appearances so the ivory planet keys stand out against the deep blue background.
+
+We serve Bricolage Grotesque from `site/fonts/` so the site can load its typeface without contacting a third party. The Latin WOFF2 from `@fontsource-variable/bricolage-grotesque` 5.3.2 includes weight and optical size in one file. Keep `OFL.txt` alongside it when updating the font.
