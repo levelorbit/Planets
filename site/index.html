@@ -789,7 +789,7 @@ function bounds() {
 }
 
 function resizePane(requested) {
-  if (!wide.matches || !active) return;
+  if (!active || !separator.offsetWidth) return;
   const {width, min, max} = bounds();
   fraction = Math.min(max, Math.max(min, requested));
   document.body.style.setProperty("--left", Math.round(width * fraction) + "px");
