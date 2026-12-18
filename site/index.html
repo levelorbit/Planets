@@ -35,10 +35,11 @@
 <link rel="icon" href="favicon.png" type="image/png">
 <style>
   :root {
-    --paper: #fafaf9;
+    --paper: #e6eff2;
     --ink: #191919;
     --text: #4c4c4b;
     --muted: #656563;
+    --focus: #00368a;
     --soft: #eeedea;
     --shadow: 37 23 5;
     --size: min(9.4vw, max(56px, 14svh), 160px);
@@ -51,10 +52,11 @@
 
   @media (prefers-color-scheme: dark) {
     :root {
-      --paper: #171719;
+      --paper: #111c20;
       --ink: #f8f8f6;
       --text: #d1d1cf;
-      --muted: #adadac;
+      --muted: #bfbfbe;
+      --focus: #80b5ff;
       --soft: #29292c;
       --shadow: 0 0 0;
     }
@@ -78,7 +80,7 @@
     cursor: pointer;
     touch-action: manipulation;
   }
-  :focus-visible { outline: 2px solid #4686ff; outline-offset: 5px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 5px; }
   svg { flex: none; }
   header, nav, nav a, .action, footer {
     display: flex;
@@ -91,7 +93,7 @@
   nav { font-size: clamp(16px,1.2vw,19px); gap: clamp(22px, 2.6vw, 42px); font-weight: 500; }
   nav a { text-decoration: none; gap: 4px; }
   nav a, nav button { padding-block: 11px; }
-  nav :is(a,button):hover { opacity: .65; }
+  nav :is(a,button):hover { color: var(--muted); }
   .logo { display: grid; place-items: center; border-radius: 50%; }
   .logo img {
     display: block;
@@ -126,6 +128,7 @@
     transform-origin: center 672%;
     transform: rotate(calc(var(--i) * 11.3deg));
     border-radius: 14%;
+    outline-offset: min(5px, .05 * var(--size));
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
   }
@@ -267,7 +270,7 @@
     --edge: #d6d5d0;
     --sheet: #fff;
     --quiet: #686867;
-    --grip: #a1a19e;
+    --grip: #767675;
     --copied: #13764c;
     --space: 12px;
   }
@@ -277,8 +280,8 @@
       --key: #323235;
       --edge: #4a4a4e;
       --sheet: #1c1c1e;
-      --quiet: #bdbdc3;
-      --grip: #59595e;
+      --quiet: var(--text);
+      --grip: #7d7d82;
       --copied: #6be9b1;
     }
   }
