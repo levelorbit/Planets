@@ -37,3 +37,7 @@ The standalone Lab uses normal navigation. For the fast path, run the following 
 ```
 
 This opens two test windows, creates one temporary full-screen Space, then switches between them and measures how quickly each window gets keyboard focus. Both must take less than 100 ms to pass. The diagnostic exits without starting a second window manager. Use `planet query performance` for Space timings during normal use.
+
+## Website
+
+The site stays dark in both system appearances so the ivory planet keys stand out against the deep blue background.

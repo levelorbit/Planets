@@ -31,35 +31,23 @@
   "sameAs": "https://github.com/levelorbit/Planets"
 }
 </script>
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="favicon.png" type="image/png">
 <style>
   :root {
-    --paper: #e6eff2;
-    --ink: #191919;
-    --text: #4c4c4b;
-    --muted: #656563;
-    --focus: #00368a;
-    --soft: #eeedea;
-    --shadow: 37 23 5;
+    --paper: #111c20;
+    --ink: #f8f8f6;
+    --text: #d1d1cf;
+    --muted: #bfbfbe;
+    --focus: #80b5ff;
+    --soft: #29292c;
+    --shadow: 0 0 0;
     --size: min(9.4vw, max(56px, 14svh), 160px);
     --rebound: linear(0, .103 3%, .352 6%, .717 10%, .977 14%, 1.108 18%, 1.155 22%, 1.143 26%, 1.072 33%, .992 42%, .972 47%, .974 53%, .996 64%, 1.006 72%, 1);
     font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
     background: var(--paper);
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --paper: #111c20;
-      --ink: #f8f8f6;
-      --text: #d1d1cf;
-      --muted: #bfbfbe;
-      --focus: #80b5ff;
-      --soft: #29292c;
-      --shadow: 0 0 0;
-    }
   }
 
   * { box-sizing: border-box; }
@@ -265,25 +253,14 @@
     .full { display: none; }
   }
   :root {
-    --gap: #dededb;
-    --key: #f2f2f0;
-    --edge: #d6d5d0;
-    --sheet: #fff;
-    --quiet: #686867;
-    --grip: #767675;
-    --copied: #13764c;
+    --gap: #09090a;
+    --key: #323235;
+    --edge: #4a4a4e;
+    --sheet: #1c1c1e;
+    --quiet: var(--text);
+    --grip: #7d7d82;
+    --copied: #6be9b1;
     --space: 12px;
-  }
-  @media (prefers-color-scheme:dark) {
-    :root {
-      --gap: #09090a;
-      --key: #323235;
-      --edge: #4a4a4e;
-      --sheet: #1c1c1e;
-      --quiet: var(--text);
-      --grip: #7d7d82;
-      --copied: #6be9b1;
-    }
   }
   body { display: block; overflow-x: clip; }
   #home {
