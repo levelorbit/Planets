@@ -714,9 +714,9 @@ function sound() {
   return audio;
 }
 
-function chime(index, velocity = 1) {
+function chime(index, velocity = 1, when = 0) {
   if (!sound()) return;
-  const now = audio.currentTime;
+  const now = Math.max(audio.currentTime, when);
   const pitch = 440 * 2 ** ((notes[index] - 69) / 12);
   const color = (262 / pitch) ** .75;
   const ring = 3.2 * (262 / pitch) ** .4;
@@ -762,7 +762,7 @@ function lift(key) {
   }, Math.max(0, 108 - elapsed)));
 }
 
-function strike(key, source, velocity) {
+function strike(key, source, velocity, when) {
   if (!key) return;
   if (source !== undefined) {
     const previous = holds.get(source);
@@ -774,7 +774,7 @@ function strike(key, source, velocity) {
   key.dataset.struck = performance.now();
   key.classList.add("down");
   if (source === undefined) lift(key);
-  chime(keys.indexOf(key), velocity);
+  chime(keys.indexOf(key), velocity, when);
 }
 
 function release(source) {
@@ -785,6 +785,13 @@ function release(source) {
 }
 
 const logo = document.querySelector(".logo");
+const melody = [
+  [1, 0, .6], [5, 2, .85], [6, 1, .6], [8, 2, .9], [6, 1, .55],
+  [2, 0, .55], [7, 2, .85], [6, 1, .6], [5, 2, .75], [4, 1, .55],
+  [1, 0, .6], [5, 1, .7], [6, 1, .78], [8, 1, .88], [9, 3, 1],
+  [2, 0, .55], [7, 2, .82], [6, 1, .6], [5, 2.2, .7], [4, 1.5, .55],
+  [1, 0, .6], [3, 2.4, .82], [5, .45, .5], [6, .5, .46], [8, .6, .44], [9, 4, .42]
+];
 let tune;
 function stopTune() {
   clearTimeout(tune);
@@ -794,20 +801,18 @@ function stopTune() {
 logo.onclick = () => {
   if (tune) return stopTune();
   logo.setAttribute("aria-label", logo.title = "Stop tune");
-  const melody = [
-    [1, 184, .88], [5, 143, .76], [6, 171, .83], [8, 306, .94],
-    [7, 146, .78], [5, 161, .74], [4, 358, .89],
-    [2, 187, .82], [3, 149, .67], [5, 162, .87], [7, 278, .95],
-    [6, 158, .85], [4, 190, .72], [3, 430, .96],
-    [1, 168, .77], [5, 151, .69], [8, 195, .75], [9, 612, .85]
-  ];
+  const origin = sound()?.currentTime + .08;
+  const start = performance.now() + 80;
+  let position = 0;
+  let elapsed = 0;
   function step() {
-    if (!melody.length) return stopTune();
-    const [number, pause, velocity] = melody.shift();
-    strike(keys[number - 1], undefined, velocity);
-    tune = setTimeout(step, pause);
+    if (position === melody.length) return stopTune();
+    const [number, beats, velocity] = melody[position++];
+    strike(keys[number - 1], undefined, velocity, origin + elapsed);
+    elapsed += beats * .23;
+    tune = setTimeout(step, start + elapsed * 1000 - 25 - performance.now());
   }
-  step();
+  tune = setTimeout(step, 55);
 };
 
 for (const key of keys) {
