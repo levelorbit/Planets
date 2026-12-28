@@ -33,10 +33,10 @@ soon() { local i; for (( i = 0; i < $1 * 2; i++ )); do eval "$2" && return 0; sl
 frames() { $T query windows --json | python3 -c 'import json,sys; [print(w["title"], int(w["frame"]["x"]), int(w["frame"]["y"]), int(w["frame"]["width"]), int(w["frame"]["height"]), w["workspace"], "hidden" if w["hidden"] else "shown", "focused" if w["focused"] else "") for w in sorted(json.load(sys.stdin), key=lambda w: w["title"])]'; }
 count() { $T query windows --json | python3 -c "import json,sys; print(sum(1 for w in json.load(sys.stdin) if $1))"; }
 
-open --env FIXTURE_WINDOWS=3 -n build/Fixture.app; sleep 1.5
+open --env FIXTURE_WINDOWS=3 --env FIXTURE_EVENT_LOG="$OUT/events.log" -n build/Fixture.app; sleep 1.5
 PLANETS_DEBUG=1 ./build/Planets.app/Contents/MacOS/Planets > "$OUT/app.log" 2>&1 &
 sleep 2.5; guard
-read X Y W H <<< $($T query monitors --json | python3 -c 'import json,sys; f=next(m for m in json.load(sys.stdin) if m["main"])["visible-frame"]; print(int(f["x"])+10, int(f["y"])+10, int(f["width"])-20, int(f["height"])-20)')
+read X Y W H RIGHT BOTTOM <<< $($T query monitors --json | python3 -c 'import json,sys; m=next(m for m in json.load(sys.stdin) if m["main"]); f=m["visible-frame"]; s=m["frame"]; print(int(f["x"])+10, int(f["y"])+10, int(f["width"])-20, int(f["height"])-20, int(s["x"]+s["width"]), int(s["y"]+s["height"]))')
 HALF=$(( (W - 10) / 2 ))
 frames > "$OUT/1-dwindle.txt"; cat "$OUT/1-dwindle.txt"
 check "three windows managed" '[[ $(count "True") == 3 ]]'
@@ -45,6 +45,11 @@ screencapture -x "$OUT/1-dwindle.png"; guard
 
 $T workspace 2; sleep 0.4; guard
 check "switching away parks every window" '[[ $(count "w[\"hidden\"]") == 3 ]]'
+: > "$OUT/events.log"
+check "corner clicks miss parked windows and their resize handles" '
+  ./build/input click $((RIGHT - 5)) $((BOTTOM - 12)) wait 150 click $((RIGHT - 1)) $((BOTTOM - 12)) wait 400 &&
+  [[ ! -s "$OUT/events.log" && $(count "w[\"hidden\"]") == 3 ]]
+'
 $T workspace 1; sleep 0.4
 check "switching back shows them again" '[[ $(count "not w[\"hidden\"]") == 3 ]]'
 frames > "$OUT/2-back.txt"

@@ -38,11 +38,11 @@ done
 screencapture -x "$OUT/arrived.png"
 
 check_clicks() {
-  local target previous=4
+  local target previous=4 x=${2:-600} y=${3:-450}
   for target in 1 4 1 4; do
     : > "$OUT/$target.events"
     : > "$OUT/$previous.events"
-    ./build/input keyclick "cmd+ctrl+opt+shift+$target" 600 450 wait 200 || return 1
+    ./build/input keyclick "cmd+ctrl+opt+shift+$target" "$x" "$y" wait 200 || return 1
     if [[ $(awk '{print $3}' "$OUT/$target.events") != $'leftMouseDown\nclick\nleftMouseUp' || -s "$OUT/$previous.events" ]]; then
       echo "FAIL $1: expected one click on workspace $target"
       grep -H . "$OUT"/{1,4}.events
@@ -58,6 +58,8 @@ fs() { $T query windows --json | python3 -c "import json,sys; print(sum(1 for w 
 ./build/fixture-ctl fullscreen $FULL; sleep 3
 [[ $(fs False) == 1 && $(fs True) == 0 ]] && echo "ok   leaving full screen puts it back in its tile" || { echo "FAIL leaving full screen"; $T query windows; }
 check_clicks "desktop" || exit 1
+read EDGE_X EDGE_Y <<< $($T query monitors --json | python3 -c 'import json,sys; f=next(m for m in json.load(sys.stdin) if m["main"])["visible-frame"]; print(int(f["x"]+f["width"])-4, int(f["y"]+f["height"])-28)')
+check_clicks "desktop edge" "$EDGE_X" "$EDGE_Y" || exit 1
 ./build/fixture-ctl fullscreen $FULL; sleep 3
 [[ $(fs True) == 1 && $(fs False) == 0 ]] && echo "ok   going full screen again keeps it on workspace 4" || { echo "FAIL going full screen again"; $T query windows; }
 

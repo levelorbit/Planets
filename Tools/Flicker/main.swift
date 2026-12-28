@@ -4,11 +4,12 @@ import ScreenCaptureKit
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 3, let seconds = Double(arguments[1]) else {
-    print("usage: flicker <seconds> <outdir> [--frames]")
+    print("usage: flicker <seconds> <outdir> [--frames] [--corner]")
     exit(2)
 }
 let out = URL(fileURLWithPath: arguments[2])
 let savesFrames = arguments.contains("--frames")
+let checkCorner = arguments.contains("--corner")
 try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
 // SAFETY: Sample callback runs on a single serial queue; lines are read only after stopCapture().
@@ -28,13 +29,15 @@ final class Sink: NSObject, SCStreamOutput, @unchecked Sendable {
         let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer), row = CVPixelBufferGetBytesPerRow(buffer)
         let base = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
         var counts = [0, 0, 0, 0, 0], total = 0
-        let top = h * 36 / 1080
-        for y in stride(from: top, to: h, by: 2) {
-            for x in stride(from: 0, to: w, by: 2) {
+        let magentaFloor = checkCorner ? 80 : 200
+        let top = checkCorner ? 0 : h * 36 / 1080
+        let step = checkCorner ? 1 : 2
+        for y in stride(from: top, to: h, by: step) {
+            for x in stride(from: 0, to: w, by: step) {
                 let p = base + y * row + x * 4
                 let b = Int(p[0]), g = Int(p[1]), r = Int(p[2])
                 total += 1
-                if r > 200 && b > 200 && g < 80 { counts[0] += 1 }
+                if r > magentaFloor && b > magentaFloor && g < 80 { counts[0] += 1 }
                 else if r > 200 && g > 200 && b > 200 {
                     if b > g + 4 && g > r + 4 { counts[1] += 1 }
                     else if b > g + 4 && r > g + 4 { counts[2] += 1 }
@@ -56,15 +59,22 @@ final class Sink: NSObject, SCStreamOutput, @unchecked Sendable {
     }
 }
 
-let sink = Sink()
-Task {
+@MainActor
+func record() async throws {
+    let sink = Sink()
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
         print("no display to record; is it asleep?")
         exit(3)
     }
     let config = SCStreamConfiguration()
-    config.width = 640; config.height = 360
+    if checkCorner {
+        config.sourceRect = CGRect(x: display.width - 2, y: display.height - 16, width: 2, height: 16)
+        config.width = 4
+        config.height = 32
+    } else {
+        config.width = 640; config.height = 360
+    }
     config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
     config.pixelFormat = kCVPixelFormatType_32BGRA
     config.showsCursor = false
@@ -77,9 +87,22 @@ Task {
     try await stream.stopCapture()
     try sink.lines.joined(separator: "\n").write(to: out.appendingPathComponent("frames.txt"), atomically: true, encoding: .utf8)
     let rows = sink.lines.map { $0.split(separator: " ").compactMap { Double($0) } }
+    if checkCorner {
+        let leaks = rows.filter { $0[1] < 0.9 }.count
+        print("frames \(rows.count), parked window visible in \(leaks)")
+        exit(rows.isEmpty || leaks > 0 ? 1 : 0)
+    }
     let desktop = rows.filter { $0[1] > 0.05 }.count
     let mixed = rows.filter { ($0[2] > 0.05 || $0[3] > 0.05) && $0[4] > 0.05 }.count
     print("frames \(rows.count), desktop showing \(desktop), parts of both workspaces \(mixed)")
     exit(0)
+}
+
+Task {
+    do { try await record() }
+    catch {
+        print("Recording failed: \(error)")
+        exit(3)
+    }
 }
 RunLoop.main.run()

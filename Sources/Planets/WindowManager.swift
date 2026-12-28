@@ -227,7 +227,7 @@ final class WindowManager {
         }
         _ = group.wait(timeout: .now() + 1.5)
         parked.removeAll()
-        parkingEdges.update([], bounds: [:], on: [])
+        parkingEdges.update([], windows: [], on: [])
     }
 
     func reload(_ newConfig: Config) {
@@ -1158,15 +1158,37 @@ final class WindowManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    private func prepareParking(_ ids: [WindowID]) {
+        let layers = Self.windowLayers(parked)
+        if !ids.isEmpty {
+            let sizes = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.frame.size) })
+            for id in ids {
+                guard let window = world.windows[id] else { continue }
+                let monitor = world.workspaces[window.workspace]?.lastMonitor ?? world.focusedMonitor
+                let size = sizes[id] ?? window.frame.size
+                let origin = world.parkingOrigin(for: size, on: monitor)
+                pendingParks[id] = FrameOp(id: id, frame: CGRect(origin: origin, size: size), kind: .move)
+            }
+        }
+        updateParkingEdges(layers)
+    }
+
+    private func updateParkingEdges(_ layers: [WindowVisibility.Layer]) {
+        let projected = layers.map { layer in
+            guard let move = pendingParks[layer.id] else { return layer }
+            return WindowVisibility.Layer(id: layer.id, frame: move.frame, level: layer.level)
+        }
+        parkingEdges.update(parked, windows: projected, on: world.monitors)
+    }
+
     private func checkParking() {
         guard isEnabled, !parked.isEmpty else { return }
-        let bounds = Self.windowBounds(parked.subtracting(pendingParks.keys))
-        parkingEdges.update(parked, bounds: bounds, on: world.monitors)
+        let layers = Self.windowLayers(parked)
+        updateParkingEdges(layers)
         var escaped: [WindowID] = []
-        for id in parked {
-            guard let frame = bounds[id] else { continue }
-            let visible = world.monitors.reduce(CGFloat(0)) { $0 + frame.intersection($1.frame).area }
-            if visible > 600 { escaped.append(id) }
+        for layer in layers where pendingParks[layer.id] == nil {
+            let visible = world.monitors.reduce(CGFloat(0)) { $0 + layer.frame.intersection($1.frame).area }
+            if visible > 600 { escaped.append(layer.id) }
         }
         for id in parked where !escaped.contains(id) { escapeCounts[id] = nil }
         guard !escaped.isEmpty else { return }
@@ -1179,15 +1201,18 @@ final class WindowManager {
     }
 
     static func windowBounds(_ ids: Set<WindowID>) -> [WindowID: CGRect] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [:] }
-        var result: [WindowID: CGRect] = [:]
-        for info in list {
+        Dictionary(uniqueKeysWithValues: windowLayers(ids).lazy.map { ($0.id, $0.frame) })
+    }
+
+    private static func windowLayers(_ ids: Set<WindowID>) -> [WindowVisibility.Layer] {
+        guard !ids.isEmpty,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return list.compactMap { info in
             guard let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value, ids.contains(id),
                   let dictionary = info[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: dictionary) else { continue }
-            result[id] = rect
+                  let rect = CGRect(dictionaryRepresentation: dictionary) else { return nil }
+            return WindowVisibility.Layer(id: id, frame: rect, level: info[kCGWindowLayer as String] as? Int ?? 0)
         }
-        return result
     }
 
     private func scheduleSnapBack() {
@@ -1432,7 +1457,7 @@ final class WindowManager {
         let pass = passes
         let placements = world.placements()
         var shows: [pid_t: [FrameOp]] = [:]
-        var addedParks = false
+        var addedParks: [WindowID] = []
         for (id, placement) in placements {
             guard let window = world.windows[id] else { continue }
             switch placement {
@@ -1449,19 +1474,15 @@ final class WindowManager {
                 escapeCounts[id] = nil
                 passOf[id] = pass
             case .hidden:
-                guard !parked.contains(id) else { continue }
-                let monitor = world.workspaces[window.workspace]?.lastMonitor ?? world.focusedMonitor
-                let origin = world.parkingOrigin(for: window.frame.size, on: monitor)
-                pendingParks[id] = FrameOp(id: id, frame: CGRect(origin: origin, size: window.frame.size), kind: .move)
-                addedParks = true
-                parked.insert(id)
+                guard parked.insert(id).inserted else { continue }
+                addedParks.append(id)
                 lastApplied[id] = nil
                 appliedAt[id] = start
                 passOf[id] = pass
             }
         }
-        parkingEdges.update(parked, bounds: pendingParks.mapValues(\.frame), on: world.monitors)
-        guard !shows.isEmpty || addedParks else {
+        if !addedParks.isEmpty || parked != parkingEdges.parked { prepareParking(addedParks) }
+        guard !shows.isEmpty || !addedParks.isEmpty else {
             if handoff == nil { finishSwitch() }
             return
         }
@@ -1949,7 +1970,7 @@ final class WindowManager {
                 let number = NSWindow.windowNumber(at: location, belowWindowWithWindowNumber: 0)
                 guard let id = WindowID(exactly: number) else { return }
                 let oldSpace = fullScreenWindows[id].map { $0.workspace != name } ?? false
-                if !parked.contains(id), !oldSpace { return }
+                if !parked.contains(id), !parkingEdges.isPanel(id), !oldSpace { return }
             }
             try? await Task.sleep(for: .milliseconds(2))
         }

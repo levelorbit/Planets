@@ -167,7 +167,14 @@ final class AppObserver: @unchecked Sendable {
     }
 
     func trackResize(of tiles: Set<WindowID>) {
-        thread.perform { [self] in liveTiles = tiles }
+        thread.perform { [self] in
+            for id in liveTiles where !tiles.contains(id) {
+                guard let frame = windows[id]?.frame else { continue }
+                known[id] = frame
+                send(.frameChanged(id, frame))
+            }
+            liveTiles = tiles
+        }
     }
 
     func rescan(checking: [WindowID: Int] = [:]) {
@@ -320,10 +327,13 @@ final class AppObserver: @unchecked Sendable {
         if enhanced { app.set("AXEnhancedUserInterface", false) }
         for op in ops {
             guard let element = windows[op.id] else { continue }
-            known[op.id] = op.apply(known: known[op.id], bounds: {
+            func bounds() -> CGRect? {
                 var actual = CGRect.zero
                 return planets_window_bounds(op.id, &actual) ? actual : nil
-            }, move: { element.setPosition($0) == .success }, resize: { element.setSize($0) == .success })
+            }
+            known[op.id] = op.apply(known: known[op.id], bounds: bounds,
+                                    move: { element.setPosition($0) == .success }, resize: { element.setSize($0) == .success })
+            if liveTiles.contains(op.id), let frame = bounds() { send(.frameChanged(op.id, frame)) }
         }
         if enhanced { app.set("AXEnhancedUserInterface", true) }
         trace("ax \(appName): \(ops.count) op(s) for \(waiting.count) batch(es) took \(Self.milliseconds(since: start))")

@@ -14,6 +14,7 @@ finish() {
   pkill -f "build/Fixture.app/Contents/MacOS/Fixture"; kill $BACKDROP $AWAKE 2>/dev/null
   sleep 1
   unset PLANETS_SOCKET PLANETS_CONFIG PLANETS_SUPPORT
+  [[ -d /Applications/Planets.app ]] || return 0
   open /Applications/Planets.app; sleep 6
   ./build/planet query windows > "$OUT/main-after.txt" 2>/dev/null
   cmp -s "$OUT/main-before.txt" "$OUT/main-after.txt" && echo "your Planets is back with the same layout" || echo "your Planets is back; layout differs, see $OUT/main-*.txt"
@@ -33,4 +34,19 @@ sleep 1.2
 for i in {1..10}; do ./build/planet workspace 2; sleep 0.07; ./build/planet workspace 1; sleep 0.07; done
 sleep 1.2
 for i in {1..4}; do ./build/planet workspace 2; sleep 0.45; ./build/planet workspace 1; sleep 0.45; done
-wait $RECORDER
+wait $RECORDER || exit 1
+
+check_corner() {
+  ./build/planet query windows --json | python3 -c 'import json,sys; wins=json.load(sys.stdin); sys.exit(len(wins)!=int(sys.argv[1]) or not all(w["hidden"] for w in wins))' "$2" || { echo "expected $2 parked windows"; return 1; }
+  ./build/flicker 2 "$OUT/$1" --corner
+}
+
+result=0
+./build/planet workspace 3; sleep 0.4
+check_corner corner 3 || result=1
+open --env FIXTURE_WINDOWS=1 --env FIXTURE_FLOATING=1 -n build/Fixture.app; sleep 1.5
+./build/planet workspace 4; sleep 0.6
+./build/planet workspace 3; sleep 0.6
+./build/planet workspace 4; sleep 0.4
+check_corner floating-corner 4 || result=1
+exit $result

@@ -116,6 +116,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let small = ProcessInfo.processInfo.environment["FIXTURE_SMALL"] != nil
         let rect = small ? NSRect(x: 40 + counter * 30, y: 40 + counter * 20, width: 220, height: 140) : NSRect(x: 200 + counter * 40, y: 200 + counter * 30, width: 520, height: 360)
         let window = FixtureWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        if ProcessInfo.processInfo.environment["FIXTURE_FLOATING"] != nil { window.level = .floating }
         window.title = "Fixture \(counter)"
         if let floor = ProcessInfo.processInfo.environment["FIXTURE_MIN"]?.split(separator: "x").compactMap({ Double($0) }), floor.count == 2 {
             window.minSize = NSSize(width: floor[0], height: floor[1])

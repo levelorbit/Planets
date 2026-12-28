@@ -6,6 +6,7 @@ struct WindowVisibility: Sendable {
     struct Layer: Sendable {
         let id: WindowID
         let frame: CGRect
+        var level: Int = 0
     }
 
     let screens: [CGRect]
@@ -20,7 +21,7 @@ struct WindowVisibility: Sendable {
                   (item[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 >= 0.9,
                   let bounds = item[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds), !frame.isEmpty else { return nil }
-            return Layer(id: id, frame: frame)
+            return Layer(id: id, frame: frame, level: level)
         }
         return Self(screens: screens, frontToBack: layers)
     }

@@ -27,6 +27,14 @@ import Testing
         #expect(edge.frame.maxY == 1080)
     }
 
+    @Test(arguments: [false, true])
+    func coversTheBorderAndShieldsOnlyTheResizeMargin(right: Bool) throws {
+        let window = CGRect(x: right ? 1919 : -399, y: 958, width: 400, height: 600)
+        let edge = try #require(ParkingEdge.edges(for: [window], on: [display]).first)
+        #expect(edge.frame == CGRect(x: right ? 1918 : 0, y: 958, width: 2, height: 122))
+        #expect(edge.hitFrame == CGRect(x: right ? 1915 : 0, y: 954, width: 5, height: 126))
+    }
+
     @Test func ignoresVisibleWindowsAndOtherDisplays() {
         let windows = [CGRect(x: 1880, y: 958, width: 400, height: 600),
                        CGRect(x: 1920, y: 958, width: 400, height: 600),
