@@ -22,9 +22,9 @@ start_wm() {
 }
 start_wm
 $T workspace 1 >/dev/null; sleep 0.3
-open --env FIXTURE_WINDOWS=1 --env FIXTURE_INPUT_LOG="$OUT/desktop.log" -n build/Fixture.app; sleep 1.5
+open --env FIXTURE_WINDOWS=1 --env FIXTURE_INPUT_LOG="$OUT/desktop.log" --env FIXTURE_EVENT_LOG="$OUT/1.events" -n build/Fixture.app; sleep 1.5
 $T workspace 4 >/dev/null; sleep 0.3
-open --env FIXTURE_WINDOWS=1 --env FIXTURE_COLOR_OFFSET=2 --env FIXTURE_FULLSCREEN_LEVEL=1000 --env FIXTURE_BUSY=$BUSY --env FIXTURE_AX_DELAY=$AX_DELAY --env FIXTURE_INPUT_LOG="$OUT/fullscreen.log" -n build/Fixture.app; sleep 1.5
+open --env FIXTURE_WINDOWS=1 --env FIXTURE_COLOR_OFFSET=2 --env FIXTURE_FULLSCREEN_LEVEL=1000 --env FIXTURE_BUSY=$BUSY --env FIXTURE_AX_DELAY=$AX_DELAY --env FIXTURE_INPUT_LOG="$OUT/fullscreen.log" --env FIXTURE_EVENT_LOG="$OUT/4.events" -n build/Fixture.app; sleep 1.5
 FULL=$(pgrep -nf "build/Fixture.app/Contents/MacOS/Fixture")
 ./build/fixture-ctl fullscreen $FULL; sleep 2.5
 $T query windows
@@ -37,9 +37,27 @@ for i in $(seq 1 $ROUNDS); do
 done
 screencapture -x "$OUT/arrived.png"
 
+check_clicks() {
+  local target previous=4
+  for target in 1 4 1 4; do
+    : > "$OUT/$target.events"
+    : > "$OUT/$previous.events"
+    ./build/input keyclick "cmd+ctrl+opt+shift+$target" 600 450 wait 200 || return 1
+    if [[ $(awk '{print $3}' "$OUT/$target.events") != $'leftMouseDown\nclick\nleftMouseUp' || -s "$OUT/$previous.events" ]]; then
+      echo "FAIL $1: expected one click on workspace $target"
+      grep -H . "$OUT"/{1,4}.events
+      return 1
+    fi
+    previous=$target
+  done
+  echo "ok   $1: immediate clicks reach the new workspace exactly once"
+}
+check_clicks "full screen" || exit 1
+
 fs() { $T query windows --json | python3 -c "import json,sys; print(sum(1 for w in json.load(sys.stdin) if w['workspace'] == '4' and w['full-screen'] == $1))"; }
 ./build/fixture-ctl fullscreen $FULL; sleep 3
 [[ $(fs False) == 1 && $(fs True) == 0 ]] && echo "ok   leaving full screen puts it back in its tile" || { echo "FAIL leaving full screen"; $T query windows; }
+check_clicks "desktop" || exit 1
 ./build/fixture-ctl fullscreen $FULL; sleep 3
 [[ $(fs True) == 1 && $(fs False) == 0 ]] && echo "ok   going full screen again keeps it on workspace 4" || { echo "FAIL going full screen again"; $T query windows; }
 

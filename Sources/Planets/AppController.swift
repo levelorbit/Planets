@@ -250,6 +250,11 @@ final class AppController {
         case .dragEnded(let id, let point): wm.dragEnded(id, at: point)
         case .cycledTo(let id): wm.noteCycled(to: id)
         case .cycleAcrossSpaces(let id): wm.cycleAcrossSpaces(to: id)
+        case .workspaceClick(let point, let click):
+            Task {
+                await wm.waitForWorkspace(at: point, until: click.deadline)
+                if click.deadline > .now() { click.release() }
+            }
         case .pointerDown(let point): wm.pointerDown(at: point)
         case .pointerMoved(let point): wm.pointerMoved(to: point)
         case .pointerUp(let point): wm.pointerUp(at: point)

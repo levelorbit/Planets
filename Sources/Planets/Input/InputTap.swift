@@ -4,10 +4,11 @@ import os
 import PlanetsCore
 import PlanetsPrivate
 
-// SAFETY: Snapshot and lastCycle are guarded by state lock. Drag state and consumedKeys are confined to the tap thread.
+// SAFETY: Snapshot and lastCycle are guarded by state lock. Pointer state and consumedKeys are confined to the tap thread.
 final class InputTap: @unchecked Sendable {
     enum Event: Sendable {
         case command(Command)
+        case workspaceClick(CGPoint, WorkspaceClick)
         case dragBegan(WindowID, CGPoint)
         case dragMoved(WindowID, CGPoint)
         case dragEnded(WindowID, CGPoint)
@@ -43,6 +44,9 @@ final class InputTap: @unchecked Sendable {
     private var drag: (id: WindowID, start: CGPoint)?
     private var nativePress: CGPoint?
     private var menuPress = false
+    private var workspaceClick: WorkspaceClick?
+    private var clickTimeout: DispatchWorkItem?
+    private var heldClick: [CGEvent] = []
     // SAFETY: Accessed only under state.withLock.
     private nonisolated(unsafe) var lastCycle: ContinuousClock.Instant?
 
@@ -124,7 +128,7 @@ final class InputTap: @unchecked Sendable {
     }
 
     func start() -> Bool {
-        let types: [CGEventType] = [.keyDown, .keyUp, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        let types: [CGEventType] = [.null, .keyDown, .keyUp, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
@@ -140,7 +144,39 @@ final class InputTap: @unchecked Sendable {
         return true
     }
 
-    fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    struct WorkspaceClick: Sendable {
+        let deadline = DispatchTime.now() + .milliseconds(100)
+        var marker: Int64 { Int64(bitPattern: deadline.uptimeNanoseconds) }
+
+        func release() {
+            guard let wake = CGEvent(source: nil) else { return }
+            wake.setIntegerValueField(.eventSourceUserData, value: marker)
+            wake.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    fileprivate func filter(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if let click = workspaceClick {
+            let ready = type == .null && event.getIntegerValueField(.eventSourceUserData) == click.marker
+            let interrupted = type == .keyDown || type == .tapDisabledByTimeout || type == .tapDisabledByUserInput
+            if ready || interrupted || click.deadline <= .now() {
+                workspaceClick = nil
+                clickTimeout?.cancel()
+                clickTimeout = nil
+                for item in heldClick {
+                    if handle(type: item.type, event: item) != nil { item.tapPostEvent(proxy) }
+                }
+                heldClick.removeAll()
+                if ready { return nil }
+            } else if !heldClick.isEmpty, type == .leftMouseDown || type == .leftMouseDragged || type == .leftMouseUp {
+                heldClick.append(event)
+                return nil
+            }
+        }
+        return handle(type: type, event: event)
+    }
+
+    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             consumedKeys.removeAll()
@@ -179,6 +215,7 @@ final class InputTap: @unchecked Sendable {
             let command: Command? = state.withLock { $0.enabled ? $0.bindings[key] : nil }
             guard let command else { return consumedKeys.contains(code) ? nil : Unmanaged.passUnretained(event) }
             consumedKeys.insert(code)
+            if case .workspace = command { workspaceClick = WorkspaceClick() }
             deliver(.command(command))
             return nil
         case .leftMouseDown:
@@ -192,6 +229,14 @@ final class InputTap: @unchecked Sendable {
             let snapshot = state.withLock { ($0.enabled, $0.dragModifiers, $0.windows) }
             guard snapshot.0 else { return Unmanaged.passUnretained(event) }
             guard !snapshot.1.isEmpty, event.flags.intersection(Self.relevantFlags) == snapshot.1 else {
+                if let click = workspaceClick {
+                    heldClick.append(event)
+                    let timeout = DispatchWorkItem { click.release() }
+                    clickTimeout = timeout
+                    DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: click.deadline, execute: timeout)
+                    deliver(.workspaceClick(event.location, click))
+                    return nil
+                }
                 nativePress = event.location
                 deliver(.pointerDown(event.location))
                 return Unmanaged.passUnretained(event)
@@ -237,5 +282,5 @@ final class InputTap: @unchecked Sendable {
 // SAFETY: InputTap outlives its event tap for the lifetime of the process.
 private func inputTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
     guard let refcon else { return Unmanaged.passUnretained(event) }
-    return Unmanaged<InputTap>.fromOpaque(refcon).takeUnretainedValue().handle(type: type, event: event)
+    return Unmanaged<InputTap>.fromOpaque(refcon).takeUnretainedValue().filter(proxy: proxy, type: type, event: event)
 }

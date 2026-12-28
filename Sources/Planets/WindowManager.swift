@@ -1938,6 +1938,23 @@ final class WindowManager {
         }
     }
 
+    func waitForWorkspace(at point: CGPoint, until deadline: DispatchTime) async {
+        guard isEnabled, let name = world.focusedWorkspaceName else { return }
+        let pid = showingFullScreen[name].flatMap { fullScreenWindows[$0]?.pid }
+            ?? world.focusedWindow.flatMap { world.windows[$0]?.pid }
+        let location = Displays.toAppKit(point)
+        while deadline > .now(), world.focusedWorkspaceName == name {
+            if !Spaces.isMoving, handoff == nil, focusOnArrival == nil,
+               pid == nil || planets_front_process() == pid {
+                let number = NSWindow.windowNumber(at: location, belowWindowWithWindowNumber: 0)
+                guard let id = WindowID(exactly: number) else { return }
+                let oldSpace = fullScreenWindows[id].map { $0.workspace != name } ?? false
+                if !parked.contains(id), !oldSpace { return }
+            }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+    }
+
     private func finishSwitch() {
         guard let name = focusOnArrival, handoff == nil else { return }
         if !parkingPass.isEmpty, let workspace = world.workspaces[name],

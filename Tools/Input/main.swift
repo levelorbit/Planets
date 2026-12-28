@@ -11,7 +11,7 @@ let codes: [String: CGKeyCode] = [
     "lbracket": 33, "rbracket": 30,
 ]
 
-func press(_ chord: String) {
+func press(_ chord: String, settle: Bool = true) {
     var flags: CGEventFlags = []
     var key: CGKeyCode = 0
     for part in chord.lowercased().split(separator: "+", omittingEmptySubsequences: false) where !part.isEmpty {
@@ -36,7 +36,7 @@ func press(_ chord: String) {
         release.flags = []
         release.post(tap: .cghidEventTap)
     }
-    usleep(40_000)
+    if settle { usleep(40_000) }
 }
 
 func type(_ text: String) {
@@ -64,9 +64,10 @@ func mouse(_ type: CGEventType, _ point: CGPoint, button: CGMouseButton = .left,
     event.post(tap: .cghidEventTap)
 }
 
-func click(_ point: CGPoint, button: CGMouseButton = .left, clicks: Int64 = 1) {
+func click(_ point: CGPoint, button: CGMouseButton = .left, clicks: Int64 = 1, after chord: String? = nil) {
     mouse(.mouseMoved, point)
     usleep(30_000)
+    if let chord { press(chord, settle: false) }
     for n in 1...clicks {
         mouse(button == .left ? .leftMouseDown : .rightMouseDown, point, button: button, clicks: n)
         mouse(button == .left ? .leftMouseUp : .rightMouseUp, point, button: button, clicks: n)
@@ -86,6 +87,9 @@ while !args.isEmpty {
     switch next() {
     case "key": press(next())
     case "type": type(next())
+    case "keyclick":
+        let chord = next()
+        click(point(), after: chord)
     case "click": click(point())
     case "double": click(point(), clicks: 2)
     case "hold":
